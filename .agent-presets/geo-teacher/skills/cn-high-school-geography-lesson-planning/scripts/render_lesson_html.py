@@ -11,13 +11,10 @@ file with inline CSS and base64 images, so it can be sent, opened and printed wi
 any sidecar assets.
 
 Visual design:
-  - Real document structure: one <h1>, <section> per heading with an <h2>, <h3>/<h4>
-    below. That gives the browser outline, find-in-page, screen readers and the
-    in-page table of contents something to work with.
-  - Clear hierarchy with restrained colour: a colour band plus a border, never colour
-    alone, so a greyscale photocopy keeps every distinction.
-  - Figures: data charts render as inline SVG (vector, prints without needing
-    background-colour support); images are inlined as base64.
+  - Editorial digital publication on screen: Swiss-grid sticky rail navigation,
+    proportional phase-rhythm bar, tonal color hierarchy derived from `theme.primary`,
+    crisp inline vector icons (never system emoji), and themed inline SVG charts.
+  - Print-safe A4 fallback via `@media print`: real margins, collapsed rail, crisp borders.
 
 Block types (canonical names; legacy aliases accepted, see ALIASES in lesson_common):
   paragraph, labeled, list, h2, h3, callout, table, cards, columns, group, page_break,
@@ -55,11 +52,74 @@ FILL_IN_SIZES = {"short": "6em", "med": "14em", "long": "100%"}
 #            as base64 so the HTML stays one self-contained file.
 FIGURE_MAX_WIDTH_PT = 460.8  # 6.4in — A4 width minus the 0.7in margins, with slack
 
+# Crisp 14x14 1.5px-stroke monochrome vector icons for HTML callouts (replaces system
+# emoji on screen while keeping <svg> stripped from plain-text parity checks).
+_CALLOUT_SVGS = {
+    "special": (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" '
+        'stroke="currentColor" stroke-width="1.4" stroke-linecap="round" '
+        'stroke-linejoin="round" aria-hidden="true">'
+        '<path d="M3.5 2.5h9a1 1 0 0 1 1 1v10l-5.5-3-5.5 3v-10a1 1 0 0 1 1-1z"/></svg>'
+    ),
+    "student-task": (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" '
+        'stroke="currentColor" stroke-width="1.4" stroke-linecap="round" '
+        'stroke-linejoin="round" aria-hidden="true">'
+        '<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2"/>'
+        '<path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15"/></svg>'
+    ),
+    "teacher-note": (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" '
+        'stroke="currentColor" stroke-width="1.4" stroke-linecap="round" '
+        'stroke-linejoin="round" aria-hidden="true">'
+        '<path d="M2.5 3.5h11v7.5a1 1 0 0 1-1 1H6l-3.5 2.5V3.5z"/>'
+        '<path d="M5.5 6.5h5M5.5 9h3.5"/></svg>'
+    ),
+    "student-note": (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" '
+        'stroke="currentColor" stroke-width="1.4" stroke-linecap="round" '
+        'stroke-linejoin="round" aria-hidden="true">'
+        '<circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.8M8 5.1h.01"/></svg>'
+    ),
+}
+
 # Directory of the lesson JSON currently being rendered. Relative figure paths resolve
 # from here first, so a lesson folder can carry its own assets/ next to lesson.json.
-# Module-level rather than a parameter: render_block is called from eight places and a
-# 9th argument threaded through all of them buys nothing.
 _SOURCE_DIR: Path | None = None
+
+
+def _hex_rgb(hex_str: str) -> tuple[int, int, int]:
+    s = str(hex_str or "").strip().lstrip("#")
+    if len(s) in (3, 4):
+        s = "".join(ch * 2 for ch in s[:3])
+    if len(s) >= 6:
+        try:
+            return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+        except ValueError:
+            pass
+    return (46, 125, 91)
+
+
+def _mix_hex(hex_a: str, hex_b: str, weight_a: float) -> str:
+    ra, ga, ba = _hex_rgb(hex_a)
+    rb, gb, bb = _hex_rgb(hex_b)
+    w = max(0.0, min(1.0, float(weight_a)))
+    r = int(round(ra * w + rb * (1.0 - w)))
+    g = int(round(ga * w + gb * (1.0 - w)))
+    b = int(round(ba * w + bb * (1.0 - w)))
+    return f"#{r:02X}{g:02X}{b:02X}"
+
+
+def _derived_palette(theme: Theme) -> dict[str, str]:
+    primary = theme.safe("primary")
+    return {
+        "primary": primary,
+        "primary_ink": _mix_hex(primary, "#0F1714", 0.78),
+        "primary_mid": _mix_hex(primary, "#FFFFFF", 0.52),
+        "primary_border": _mix_hex(primary, "#FFFFFF", 0.25),
+        "primary_soft": _mix_hex(primary, "#FFFFFF", 0.10),
+        "primary_wash": _mix_hex(primary, "#FFFFFF", 0.045),
+    }
 
 
 def _asset_dirs(source_dir: Path | None) -> list[Path]:
@@ -110,8 +170,6 @@ def render_figure_block(blk: dict, source_dir: Path | None = None) -> str:
     path = _resolve_asset(raw, source_dir)
     uri = _image_data_uri(path) if path else None
     if uri is None:
-        # A placeholder that says what is missing, rather than an empty box that looks
-        # like a styling bug once printed.
         return ("<div class=\"figure missing\"><div class=\"figure-missing-box\">"
                 f"图片未能嵌入：{md(raw)}</div>"
                 f"<p class=\"figure-caption\">{md(alt)}</p></div>")
@@ -124,8 +182,8 @@ def render_figure_block(blk: dict, source_dir: Path | None = None) -> str:
             f" style=\"max-width:{width_pt:.1f}pt\">{cap_html}</figure>")
 
 
-def render_chart_block(blk: dict) -> str:
-    """A data chart: geometry from chart_bars, markup as inline SVG."""
+def render_chart_block(blk: dict, theme: Theme | None = None) -> str:
+    """A data chart: geometry from chart_bars, markup as inline SVG with theme tones."""
     try:
         import chart_bars
     except ImportError as exc:  # pragma: no cover - packaging failure, not a user error
@@ -135,9 +193,19 @@ def render_chart_block(blk: dict) -> str:
     if not layout.get("ok"):
         return (f"<div class=\"chart\"><p class=\"chart-note\">图表数据有误："
                 f"{md(str(layout.get('error', '未知原因')))}</p></div>")
-    # render_svg already draws the title, legend, axis labels and the source note at the
-    # foot of the figure — do NOT emit them again around it, that doubles the note.
-    svg = chart_bars.render_svg(layout)
+    pal = _derived_palette(theme or Theme(None))
+    chart_colors = {
+        "ink": "#191C1A",
+        "bar_solid": pal["primary_ink"],
+        "bar_hollow_fill": pal["primary_soft"],
+        "bar_hollow_stroke": pal["primary_ink"],
+        "mid": pal["primary_mid"],
+        "muted": "#666D69",
+        "rule": "#949C97",
+        "grid": "#E5E7E2",
+        "paper": "#FFFFFF",
+    }
+    svg = chart_bars.render_svg(layout, colors=chart_colors)
     return f"<figure class=\"chart\">{svg}</figure>"
 
 
@@ -145,26 +213,24 @@ def md(text) -> str:
     t = escape(normalize_text(text), quote=True)
     t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
     t = re.sub(r"(?<!\*)\*(?!\s)(.+?)(?<!\s)\*(?!\*)", r"<i>\1</i>", t)
-    # Preserve line structure: text fields use \n for meaningful line breaks (sub-parts,
-    # multi-paragraph callouts). Collapsing them produced unreadable prose blobs.
     t = re.sub(r"[ \t]*\n[ \t]*", "<br>", t)
     return t
 
 
 def answer_space(blk: dict, theme) -> str:
-    """Open writing space — blank whitespace, or ruled lines for lower-grade prose."""
+    """Open writing space — blank whitespace, or ruled lines for prose."""
     h = workspace_height(blk, theme)
     if blk.get("ruled", theme.ruled_default):
         gap = float(theme.answer_gap)
         n = max(2, int(round(h / gap)))
         lines = f"<div class=\"ansline\" style=\"height:{gap:g}pt\"></div>" * n
         return f"<div class=\"ans\">{lines}</div>"
-    return f"<div class=\"ans\" style=\"height:{h:g}pt\"></div>"
+    return f"<div class=\"ans unruled\" style=\"height:{h:g}pt\"></div>"
 
 
 def css(theme: Theme) -> str:
     """All styling lives in theme.css (next to this script) so the designer can edit it
-    directly. CSS custom properties carry the few themeable values."""
+    directly. CSS custom properties carry the themeable palette and derived tonal steps."""
     css_path = Path(__file__).resolve().parent / "theme.css"
     base = css_path.read_text(encoding="utf-8") if css_path.exists() else ""
     if not base:
@@ -177,13 +243,78 @@ def css(theme: Theme) -> str:
         body_size = float(theme.raw.get("body_size", DEFAULT_THEME["body_size"]))
     except (TypeError, ValueError):
         body_size = DEFAULT_THEME["body_size"]
-    root = (":root{"
-            f"--primary:{theme.safe('primary')};--title-color:{theme.safe('title_color')};"
-            f"--text:{theme.safe('text')};--muted:{theme.safe('muted')};"
-            f"--rule:{theme.safe('rule')};--border:{theme.safe('border')};"
-            f"--title-size:{title_size}pt;--body-size:{body_size}pt"
-            "}")
+    pal = _derived_palette(theme)
+    root = (
+        ":root{"
+        f"--primary:{pal['primary']};--primary-ink:{pal['primary_ink']};"
+        f"--primary-mid:{pal['primary_mid']};--primary-border:{pal['primary_border']};"
+        f"--primary-soft:{pal['primary_soft']};--primary-wash:{pal['primary_wash']};"
+        f"--title-color:{theme.safe('title_color')};"
+        "--canvas:#F5F5F1;--surface:#FFFFFF;--surface-subtle:#FAF9F6;"
+        "--surface-muted:#F2F2EE;--ink-secondary:#333936;--hairline:#E4E6E1;"
+        f"--text:{theme.safe('text')};--muted:{theme.safe('muted')};"
+        f"--rule:{theme.safe('rule')};--border:{theme.safe('border')};"
+        f"--title-size:{title_size}pt;--body-size:{body_size}pt"
+        "}"
+    )
     return root + "\n" + base
+
+
+_DOWN_ARROW_SVG = (
+    '<svg viewBox="0 0 12 20" width="12" height="20" aria-hidden="true">'
+    '<line x1="6" y1="0" x2="6" y2="15" stroke="currentColor" stroke-width="1.35"/>'
+    '<path d="M2.5 11.5L6 16.5L9.5 11.5" fill="none" stroke="currentColor" '
+    'stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+)
+
+
+def _render_lesson_map(blk: dict) -> str:
+    """Render a 4-column teaching-design overview flowchart (主题情境 → 四维主线 → 课后迁移)."""
+    theme_ctx = str(blk.get("theme_context") or "").strip()
+    cols = blk.get("columns") or ["情境脉络", "情境问题链", "教学内容", "核心素养与能力"]
+    cols = [str(c) for c in cols[:4]]
+    while len(cols) < 4:
+        cols.append("")
+    rows = blk.get("rows") or []
+    after_class = str(blk.get("after_class") or "").strip()
+
+    parts = ['<figure class="lesson-map">']
+    if theme_ctx:
+        parts.append(f'<div class="lm-banner lm-top">{md(theme_ctx)}</div>')
+        parts.append(f'<div class="lm-bridge">{_DOWN_ARROW_SVG}</div>')
+
+    parts.append('<div class="lm-frame">')
+    head_cells = "".join(f'<div class="lm-colhead"><span>{md(c)}</span></div>' for c in cols)
+    parts.append(f'<div class="lm-grid lm-head">{head_cells}</div>')
+
+    valid_rows = [r for r in rows if isinstance(r, dict)]
+    for idx, r in enumerate(valid_rows):
+        stage = str(r.get("stage") or "")
+        questions = str(r.get("questions") or "")
+        content = str(r.get("content") or "")
+        competencies = str(r.get("competencies") or "")
+        cells = [
+            f'<div class="lm-cell"><div class="lm-node lm-stage">{md(stage)}</div></div>',
+            f'<div class="lm-cell"><div class="lm-node lm-q">{md(questions)}</div></div>',
+            f'<div class="lm-cell"><div class="lm-node lm-content">{md(content)}</div></div>',
+            f'<div class="lm-cell"><div class="lm-node lm-comp">{md(competencies)}</div></div>',
+        ]
+        parts.append(f'<div class="lm-grid lm-row">{"".join(cells)}</div>')
+        if idx < len(valid_rows) - 1:
+            arrows = (
+                f'<div class="lm-varrow">{_DOWN_ARROW_SVG}</div>'
+                f'<div class="lm-varrow">{_DOWN_ARROW_SVG}</div>'
+                f'<div class="lm-varrow">{_DOWN_ARROW_SVG}</div>'
+                '<div class="lm-varrow"></div>'
+            )
+            parts.append(f'<div class="lm-grid lm-vrow">{arrows}</div>')
+    parts.append('</div>')
+
+    if after_class:
+        parts.append(f'<div class="lm-bridge">{_DOWN_ARROW_SVG}</div>')
+        parts.append(f'<div class="lm-banner lm-bottom">{md(after_class)}</div>')
+    parts.append('</figure>')
+    return "".join(parts)
 
 
 def render_block(blk: dict, theme: Theme) -> str:
@@ -196,8 +327,6 @@ def render_block(blk: dict, theme: Theme) -> str:
         lbl = label_text(blk)
         return f"<p><b>{md(lbl)}{label_sep(lbl)}</b> {md(blk.get('text', ''))}</p>"
     if t == "h2":
-        # Semantic tag + legacy class: the tag builds a real document outline (browser
-        # TOC, screen readers, find-in-page); the class keeps existing styling intact.
         return f"<h3 class=\"h2\">{md(blk.get('text', ''))}</h3>"
     if t == "h3":
         return f"<h4 class=\"h3\">{md(blk.get('text', ''))}</h4>"
@@ -211,15 +340,14 @@ def render_block(blk: dict, theme: Theme) -> str:
                 if blk.get("label") else "")
         return f"{head}<{tag}{cls}>{items}</{tag}>"
     if t == "callout":
-        # Models sometimes write "body"/"content" for the content key — tolerate rather than
-        # silently rendering an empty box.
         text = blk.get("text") or blk.get("body") or blk.get("content") or ""
         kind = _resolve_callout_kind(blk)
-        icon, klass = CALLOUT_KINDS[kind]
+        _, klass = CALLOUT_KINDS[kind]
+        icon_svg = _CALLOUT_SVGS.get(kind, _CALLOUT_SVGS["student-task"])
         label = label_text(blk)
-        head = (f"<div class=\"co-label\"><span class=\"co-icon\">{icon}</span>"
+        head = (f"<div class=\"co-label\"><span class=\"co-icon\">{icon_svg}</span>"
                 f"<b>{md(label)}</b></div>" if label
-                else f"<div class=\"co-label\"><span class=\"co-icon\">{icon}</span></div>")
+                else f"<div class=\"co-label\"><span class=\"co-icon\">{icon_svg}</span></div>")
         body = f"<p style=\"margin:0\">{md(text)}</p>" if text else ""
         return f"<div class=\"co {klass}\">{head}{body}</div>"
     if t == "cards":
@@ -231,6 +359,8 @@ def render_block(blk: dict, theme: Theme) -> str:
             f"<div class=\"card-body\">{md(c.get('text', ''))}</div></div>"
             for c in items)
         return f"<div class=\"cards\">{cards}</div>"
+    if t == "lesson_map":
+        return _render_lesson_map(blk)
     if t == "fill_in":
         size = FILL_IN_SIZES.get(str(blk.get("size", "med")).lower(), FILL_IN_SIZES["med"])
         line = f"<span class=\"fillin\" style=\"width:{size}\"></span>"
@@ -257,23 +387,19 @@ def render_block(blk: dict, theme: Theme) -> str:
         headers = coerce_headers(blk.get("headers"))
         head = ""
         if headers:
-            # scope="col" lets a screen reader announce the column when reading a cell;
-            # without it every cell is read as unlabelled data.
             head = ("<thead><tr>"
                     + "".join(f"<th scope=\"col\">{md(str(h).rstrip(': '))}</th>"
                               for h in headers)
                     + "</tr></thead>")
         rows = []
         for r in coerce_rows(blk.get("rows")):
-            # An underscore run is the model writing "blank to fill in" — render it as a
-            # real blank cell, not literal underscores.
             r = ["" if str(c).strip().strip("_") == "" and "_" in str(c) else c for c in r]
             full_blank = not any(str(c).strip() for c in r)
             row_h = table_row_height(blk, theme, full_blank=full_blank)
             cells = []
             for c in r:
                 style = ""
-                if not str(c).strip():  # td height acts as a minimum; the row still grows
+                if not str(c).strip():
                     style = f" style=\"height:{row_h:g}pt\""
                 cells.append(f"<td{style}>{md(c)}</td>")
             rows.append("<tr>" + "".join(cells) + "</tr>")
@@ -292,7 +418,7 @@ def render_block(blk: dict, theme: Theme) -> str:
                           if blk.get(k))
         title = md(blk.get("title", ""))
         excerpt = md(blk.get("excerpt") or blk.get("text") or "")
-        meta = f"<span class=\"sc-meta\"> — {bits}</span>" if bits else ""
+        meta = f"<span class=\"sc-meta\">— {bits}</span>" if bits else ""
         raw_url = str(blk.get("url") or "").strip()
         source_link = (f"<div class=\"sc-link\">来源链接：<a href=\"{escape(raw_url, quote=True)}\">"
                        f"{escape(raw_url)}</a></div>") if raw_url else ""
@@ -309,14 +435,10 @@ def render_block(blk: dict, theme: Theme) -> str:
         cols = min(cols, 12)
         rows_val = blk.get("rows")
         if isinstance(rows_val, list):
-            # Mixed rows: a non-empty list renders its cells (a worked example);
-            # an empty list [] renders a blank write-in row.
             body = ""
             for r in coerce_rows(rows_val[:50]):
                 cells = r[:cols]
                 cells += [""] * (cols - len(cells))
-                # Underscore runs are write-in blanks, not text (same rule as `table`,
-                # and as the docx fill_table path which forwards through _emit_table).
                 cells = ["" if str(c).strip().strip("_") == "" and "_" in str(c) else c
                          for c in cells]
                 tds = "".join(
@@ -344,8 +466,6 @@ def render_block(blk: dict, theme: Theme) -> str:
             raw_ticks = None if blk.get("ticks") is None else int(blk.get("ticks"))
         except (TypeError, ValueError):
             raw_ticks = None
-        # An explicit 0 means "blank line — students partition it themselves": the
-        # bar and its end labels still draw, but with no tick marks at all.
         is_blank = raw_ticks == 0
         ticks = 10 if raw_ticks is None else raw_ticks
         ticks = min(max(1, ticks), 100)
@@ -370,47 +490,78 @@ def render_block(blk: dict, theme: Theme) -> str:
         return (f"<div class=\"numberline\"><div class=\"nl-bar\">{tick_html}{mark_html}"
                 f"</div></div>")
     if t == "chart":
-        return render_chart_block(blk)
+        return render_chart_block(blk, theme)
     if t == "figure":
         return render_figure_block(blk)
-    # NEVER dump raw JSON into the page — a printed worksheet with {"type": ...} on it is a
-    # blocking print-safety failure (seen in real model output: "list" and "labeled_box").
     if blk.get("text"):
         return f"<p>{md(blk.get('text'))}</p>"
     if blk.get("items"):
         return "<ul>" + "".join(f"<li>{md(i)}</li>" for i in blk.get("items", [])) + "</ul>"
-    # Unknown type with no renderable content: emit nothing. (No debug comment — the type
-    # string is model-controlled and could contain "-->" to break out of an HTML comment.)
     return ""
 
 
 def _section_ids(sections: list) -> list[str]:
-    """Deterministic anchor ids, one per section, in document order.
-
-    Index-based on purpose: no hashing (which varies per process), no transliteration
-    of Chinese headings, and stable across re-renders so a teacher's bookmark or a
-    shared link keeps working after the source is edited.
-    """
     return [f"sec{i + 1}" for i in range(len(sections))]
 
 
-def _toc(sections: list, ids: list[str]) -> list[str]:
-    """Screen-only table of contents. A 12-section plan is unscannable without one.
-
-    Only rendered when the document has enough sections to need navigation; a
-    three-section worksheet does not.
-    """
+def _toc(sections: list, ids: list[str]) -> str:
+    """Editorial navigation outline (rendered in the sticky left rail on desktop,
+    and as a compact two-column index on tablet/print)."""
     if len(sections) < 5:
-        return []
+        return ""
     items = []
     for section, sid in zip(sections, ids):
         heading = str(section.get("heading", "")).rstrip(": ")
         if heading:
-            items.append(f"<li><a href=\"#{sid}\">{md(heading)}</a></li>")
+            items.append(f"<li><a href=\"#{sid}\"><span>{md(heading)}</span></a></li>")
     if not items:
-        return []
-    return ["<nav class=\"toc\"><div class=\"toc-title\">本页内容</div><ol>"
-            + "".join(items) + "</ol></nav>"]
+        return ""
+    return ("<nav class=\"toc\"><div class=\"toc-title\">本页内容</div><ol>"
+            + "".join(items) + "</ol></nav>")
+
+
+def _collect_phases(sections: list) -> list[tuple[str, float, str]]:
+    """Extract (phase_name, minutes_float, minutes_raw_str) from phase_header blocks
+    so the masthead can render a proportional time-distribution bar with zero extra prose."""
+    phases: list[tuple[str, float, str]] = []
+
+    def walk(blocks):
+        for b in blocks or []:
+            if not isinstance(b, dict):
+                continue
+            bt = _btype(b)
+            if bt == "phase_header" and b.get("minutes") is not None:
+                try:
+                    m = float(b["minutes"])
+                except (TypeError, ValueError):
+                    continue
+                if m > 0:
+                    phases.append((str(b.get("name", "")).strip(), m, str(b["minutes"])))
+            elif bt == "group":
+                walk(b.get("blocks", []))
+
+    for s in sections or []:
+        if isinstance(s, dict):
+            walk(s.get("blocks", []))
+    return phases
+
+
+def _phase_strip(sections: list) -> str:
+    phases = _collect_phases(sections)
+    if len(phases) < 2:
+        return ""
+    segs = "".join(
+        f"<div class=\"phase-seg s{i % 5}\" style=\"flex:{m:g}\" "
+        f"title=\"{escape(name, quote=True)}（{escape(m_str, quote=True)} 分钟）\"></div>"
+        for i, (name, m, m_str) in enumerate(phases)
+    )
+    chips = "".join(
+        f"<div class=\"phase-chip\"><span class=\"phase-chip-name\">{md(name)}</span>"
+        f"<span class=\"phase-chip-mins\">{md(m_str)} 分钟</span></div>"
+        for name, _, m_str in phases
+    )
+    return (f"<div class=\"phase-strip\"><div class=\"phase-track\">{segs}</div>"
+            f"<div class=\"phase-legend\">{chips}</div></div>")
 
 
 def render(data: dict, source_dir: Path | str | None = None) -> str:
@@ -422,15 +573,22 @@ def render(data: dict, source_dir: Path | str | None = None) -> str:
      theme.answer_row, theme.ruled_default) = answer_profile(data)
     theme.student_doc = data.get("audience") == "student"
     hdr = build_header(data)
+    sections = data.get("sections", [])
+    ids = _section_ids(sections)
+    toc_html = _toc(sections, ids)
+    phase_html = _phase_strip(sections)
+
     out = ["<header class=\"hdr\">"]
     if hdr["eyebrow"]:
         out.append(f"<div class=\"eyebrow\">{md(hdr['eyebrow'])}</div>")
     out.append(f"<h1 class=\"title\">{md(hdr['title'])}</h1>")
     if hdr["meta"]:
         out.append(f"<div class=\"meta\">{md(hdr['meta'])}</div>")
+    if phase_html:
+        out.append(phase_html)
     out.append("</header>")
     if hdr["name_line"]:
-        out.append(f"<p style=\"margin:6pt 0 22pt\">{md(hdr['name_line'])}</p>")
+        out.append(f"<p class=\"name-row\">{md(hdr['name_line'])}</p>")
 
     for blk in preamble_blocks(data):
         out.append(render_block(blk, theme))
@@ -438,17 +596,9 @@ def render(data: dict, source_dir: Path | str | None = None) -> str:
     LIGHT_TYPES = {"paragraph", "labeled", "list", "checklist", "h2", "h3", "callout",
                    "instructions"}
     HEAVY_TYPES = {"group", "workspace", "labeled_box"}
-    sections = data.get("sections", [])
-    ids = _section_ids(sections)
-    out.extend(_toc(sections, ids))
     for section, sid in zip(sections, ids):
-        # h2, not h1: the document title in the header is the only h1, so the outline
-        # reads "title -> section -> sub-section" as an author would expect.
         heading = str(section.get("heading", "")).rstrip(": ")
-        h1 = (f"<h2 class=\"h1\" id=\"{sid}\"><span>{md(heading)}</span></h2>")
-        # The section heading + leading light blocks + the first atomic item
-        # (group/workspace) print as one unbreakable unit, so an instructions box never
-        # strands above a page break while its first problem starts the next page.
+        h1 = f"<h2 class=\"h1\" id=\"{sid}\"><span>{md(heading)}</span></h2>"
         blocks = list(section.get("blocks", []))
         unit = [h1]
         glued = 0
@@ -470,15 +620,21 @@ def render(data: dict, source_dir: Path | str | None = None) -> str:
         out.append(f"<div class=\"footer\">{md(data['footer_note'])}</div>")
 
     title = escape(str(data.get("title", "Lesson Plan")), quote=True)
-    # lang + viewport: without lang the browser picks Western line-breaking and font
-    # fallbacks for Chinese, and screen readers use the wrong voice profile. Without
-    # viewport the fixed 7.1in column forces horizontal scrolling on a tablet.
+    if toc_html:
+        kicker = md(hdr["eyebrow"] or hdr["title"])
+        shell = (f"<div class=\"shell has-rail\">"
+                 f"<aside class=\"rail\"><div class=\"rail-kicker\">{kicker}</div>"
+                 f"{toc_html}</aside>"
+                 f"<main class=\"page\">{''.join(out)}</main></div>")
+    else:
+        shell = f"<div class=\"shell\"><main class=\"page\">{''.join(out)}</main></div>"
+
     return ("<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
             "<meta name=\"generator\" content=\"geo-teacher lesson renderer\">"
             "<title>" + title
-            + "</title><style>" + css(theme) + "</style></head><body><main class=\"page\">"
-            + "".join(out) + "</main></body></html>")
+            + "</title><style>" + css(theme) + "</style></head><body>"
+            + shell + "</body></html>")
 
 
 def main() -> int:

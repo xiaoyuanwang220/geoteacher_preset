@@ -765,6 +765,31 @@ def _emit_figure(doc, blk, theme):
     doc.add_paragraph(style="LC Spacer")
 
 
+def _emit_lesson_map(doc, blk, theme):
+    theme_ctx = str(blk.get("theme_context") or "").strip()
+    cols = [str(c) for c in (blk.get("columns") or ["情境脉络", "情境问题链", "教学内容", "核心素养与能力"])[:4]]
+    while len(cols) < 4:
+        cols.append("")
+    rows = [r for r in (blk.get("rows") or []) if isinstance(r, dict)]
+    after_class = str(blk.get("after_class") or "").strip()
+    if theme_ctx:
+        cell = _box(doc, theme)
+        p = cell.paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        add_md(p, theme_ctx, bold=True)
+    if rows:
+        tbl_rows = [
+            [str(r.get("stage") or ""), str(r.get("questions") or ""),
+             str(r.get("content") or ""), str(r.get("competencies") or "")]
+            for r in rows
+        ]
+        _emit_table(doc, {"headers": cols, "rows": tbl_rows}, theme)
+    if after_class:
+        cell = _box(doc, theme)
+        add_md(cell.paragraphs[0], after_class)
+        doc.add_paragraph(style="LC Spacer")
+
+
 # Adding a block type or text field? Render it in render_lesson_html.py in the
 # same commit — the html and docx renderers must emit the same text.
 _EMITTERS = {
@@ -777,6 +802,7 @@ _EMITTERS = {
     "checklist": lambda d, b, t: _emit_list(d, b, t, checklist=True),
     "callout": _emit_callout,
     "cards": _emit_cards,
+    "lesson_map": _emit_lesson_map,
     "fill_in": _emit_fill_in,
     "phase_header": _emit_phase_header,
     "group": _emit_group,

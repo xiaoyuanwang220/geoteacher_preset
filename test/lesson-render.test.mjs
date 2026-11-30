@@ -407,3 +407,90 @@ test('图格式：verify 能抓出声称成功但丢了图的 DOCX', { skip }, t
     /FAIL|placeholder|figure/i,
     'verify 必须在 DOCX 丢图时返回非 0');
 });
+
+test('代码闸门：硬拦截材料编号倒序、课时时长不等与长表 display=large，并透传密度软信号', { skip }, t => {
+  const out = tmp(t, 'gate');
+  const badSrc = join(out, 'bad_gate.json');
+  fs.writeFileSync(badSrc, JSON.stringify({
+    shared: { meta_line: '高二 · 45分钟' },
+    documents: [{
+      id: 'bad_doc', audience: 'teacher', title: '测试', meta: '高二 · 45分钟',
+      sections: [{
+        heading: '教学过程',
+        blocks: [
+          { type: 'phase_header', name: '环节一', minutes: 20 },
+          { type: 'phase_header', name: '环节二', minutes: 10 },
+          { type: 'h3', text: '材料1｜甲地' },
+          { type: 'h3', text: '材料3｜丙地' },
+          { type: 'h3', text: '材料2｜乙地' },
+          {
+            type: 'table', display: 'large',
+            headers: ['项目', '说明'],
+            rows: [['长说明', '这是一段远远超过二十五个汉字的长文本内容用于验证大字号表格硬拦截规则']],
+          },
+          { type: 'instructions', text: '任务1：①读图定位。②分析原因。③提出措施。' },
+        ],
+      }],
+    }],
+  }, null, 1), 'utf8');
+  py([join(SCRIPTS, 'render_documents.py'), badSrc, '--format', 'html', '--outdir', out], { stdio: 'pipe' });
+
+  const metricsPath = join(out, 'metrics.json');
+  let stderr = '';
+  assert.throws(
+    () => py([join(SCRIPTS, 'verify_rendered_outputs.py'), badSrc,
+      '--format', 'html', '--outdir', out, '--metrics-json', metricsPath], { stdio: 'pipe' }),
+    (err) => { stderr = String(err.stderr || ''); return true; },
+    '存在硬契约错误时 verify 必须返回非 0');
+  assert.match(stderr, /material numbering out of order/, '应检出材料编号倒序');
+  assert.match(stderr, /phase minutes sum \(30\) does not match declared duration \(45分钟\)/, '应检出课时总时长不匹配');
+  assert.match(stderr, /display='large'/, '应检出长文本表格误用 display=large');
+
+  const metrics = JSON.parse(fs.readFileSync(metricsPath, 'utf8'));
+  assert.equal(metrics.declared_minutes, 45);
+  assert.equal(metrics.phase_count, 2);
+  assert.equal(metrics.material_count, 3);
+  assert.equal(metrics.task_count, 1);
+  assert.equal(metrics.subquestion_count, 3);
+
+  // 合规样例：应通过且正常输出 soft-metrics（即使子问数较多也不做硬拦截）
+  const goodOut = tmp(t, 'gate-ok');
+  py([join(SCRIPTS, 'render_documents.py'), EXAMPLE, '--format', 'html', '--outdir', goodOut], { stdio: 'pipe' });
+  const stdout = py([join(SCRIPTS, 'verify_rendered_outputs.py'), EXAMPLE,
+    '--format', 'html', '--outdir', goodOut], { stdio: 'pipe' });
+  assert.match(stdout, /soft-metrics:/, '合规样例应输出密度软信号');
+  assert.match(stdout, /verified /, '合规样例应通过验证');
+});
+
+test('教学思路总览图 lesson_map：HTML 渲染四栏流程框图且与 DOCX 文本同源一致', { skip }, t => {
+  const out = tmp(t, 'lesson-map');
+  const src = join(out, 'map.json');
+  fs.writeFileSync(src, JSON.stringify({
+    documents: [{
+      id: '思路图', audience: 'teacher', title: '思路图测试',
+      sections: [{
+        heading: '教学思路总览',
+        blocks: [{
+          type: 'lesson_map',
+          theme_context: '主题情境——正蓝旗沙地新生',
+          columns: ['情境脉络', '情境问题链', '教学内容', '核心素养与能力'],
+          rows: [
+            { stage: '走进沙地', questions: '①为何脆弱', content: '空间本底', competencies: '区域认知' },
+            { stage: '分区治理', questions: '②如何分区', content: '因地制宜', competencies: '人地协调观' },
+          ],
+          after_class: '课后迁移：分析喀斯特区治理路径。',
+        }],
+      }],
+    }],
+  }, null, 1), 'utf8');
+  renderBoth(src, out);
+  const htmlRaw = fs.readFileSync(join(out, '思路图.html'), 'utf8');
+  assert.match(htmlRaw, /class="lesson-map"/, 'HTML 应输出 lesson-map 容器');
+  assert.match(htmlRaw, /class="lm-varrow"/, 'HTML 应输出推进箭头行');
+  const html = htmlText(join(out, '思路图.html'));
+  for (const run of docxRuns(join(out, '思路图.docx'))) {
+    for (const piece of fragments(run)) {
+      assert.ok(html.includes(piece), `DOCX 文字在 HTML 中缺失：${piece}`);
+    }
+  }
+});

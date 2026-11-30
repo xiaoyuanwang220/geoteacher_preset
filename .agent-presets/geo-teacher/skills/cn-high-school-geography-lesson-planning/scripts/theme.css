@@ -2,141 +2,237 @@
    Copyright 2026 Learning Commons
    SPDX-License-Identifier: Apache-2.0 */
 
-/* Lesson artifact stylesheet — designer-editable.
+/* Lesson artifact stylesheet — Editorial Edition.
 
    Two jobs, one stylesheet:
-     1. SCREEN  — a readable web page: clear hierarchy, scannable sections, no
-                  horizontal scrolling on a tablet or a projector.
-     2. PRINT   — an A4 worksheet: real page margins, background tints preserved,
-                  and every colour-coded distinction also carried by a border so it
-                  survives a black-and-white photocopier.
+     1. SCREEN  — an editorial digital publication: warm stone canvas, Swiss-grid sticky
+                  outline rail, proportional lesson-rhythm bar, quiet tonal hierarchy,
+                  tabular numerals, and crisp monochrome SVG icons (no system emoji clutter).
+     2. PRINT   — an A4 worksheet/plan: clean margins, collapsed rail, crisp borders so
+                  every distinction survives black-and-white photocopying.
 
-   Sizes stay in pt on purpose. The DOCX renderer sets every size through Pt(), so
-   keeping pt here is what makes "same source, two formats, same text" hold. Screen
-   scaling is handled per media query instead of by switching to relative units.
-
-   :root vars (--primary, --text, --muted, --rule, --border, --title-size, --body-size)
-   are injected by render_lesson_html.css(). Everything else lives here. */
+   Sizes stay in pt on purpose so HTML and DOCX share a proportional typographic scale;
+   responsive layout and editorial spacing adapt per media query. */
 
 /* --- page & print setup ------------------------------------------------- */
-@page{size:A4;margin:18mm 18mm 16mm}
+@page{size:A4;margin:17mm 17mm 16mm}
 
-*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+*,*::before,*::after{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 
-html{background:#F4F6F8}
-body{font-family:'Helvetica Neue',Arial,'Microsoft YaHei','PingFang SC',sans-serif;
-     color:var(--text);margin:0;font-size:var(--body-size);line-height:1.62}
+html{background:var(--canvas,#F5F5F1);scroll-behavior:smooth;-webkit-font-smoothing:antialiased;
+     text-rendering:optimizeLegibility}
+body{font-family:Inter,-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB',
+                 'Microsoft YaHei UI','Microsoft YaHei','Noto Sans CJK SC',sans-serif;
+     color:var(--text,#191C1A);margin:0;font-size:var(--body-size,10.5pt);line-height:1.72;
+     font-feature-settings:"tnum" 1,"cv02" 1}
 
-.page{max-width:7.4in;margin:0 auto;padding:34pt 30pt 44pt;background:#fff;
-      box-shadow:0 1pt 4pt rgba(0,0,0,0.10);font-size:var(--body-size);line-height:1.62}
+/* --- outer shell & Swiss-grid rail -------------------------------------- */
+.shell{max-width:7.8in;margin:0 auto;padding:28pt 18pt 48pt}
+.shell.has-rail{max-width:1120px;display:grid;grid-template-columns:208px minmax(0,1fr);
+                gap:28pt;align-items:start;padding:30pt 28pt 56pt}
 
-/* --- header ------------------------------------------------------------ */
-.hdr{margin-bottom:14pt;padding-bottom:12pt;border-bottom:2pt solid var(--primary)}
-.eyebrow{color:var(--primary);font-size:9pt;font-weight:700;letter-spacing:1.2pt;
-         text-transform:uppercase}
-.title{color:var(--text);font-size:var(--title-size);font-weight:700;line-height:1.22;
-       letter-spacing:-0.3pt;margin:5pt 0 0}
-.meta{color:var(--muted);font-size:9pt;margin-top:6pt;line-height:1.5}
+.rail{position:sticky;top:24pt;padding-top:4pt}
+.rail-kicker{font-size:7.5pt;font-weight:700;letter-spacing:1.4pt;color:var(--muted,#6B726E);
+             text-transform:uppercase;padding:0 0 8pt 10pt;border-bottom:1px solid var(--hairline,#E4E6E1);
+             margin-bottom:10pt}
 
-/* --- table of contents (screen aid; printed only when it fits one page) -- */
-.toc{border:1pt solid var(--border);border-left:4pt solid var(--primary);
-     border-radius:5pt;background:#FAFCFD;padding:9pt 14pt 10pt;margin:0 0 20pt}
-.toc-title{font-size:9pt;font-weight:700;letter-spacing:1pt;color:var(--primary);
-           text-transform:uppercase;margin-bottom:4pt}
-.toc ol{margin:0;padding-left:15pt;font-size:9pt;line-height:1.45;
-        columns:2;column-gap:22pt}
-.toc a{color:var(--text);text-decoration:none;border-bottom:0.5pt dotted var(--muted)}
-.toc li{page-break-inside:avoid;break-inside:avoid;margin-bottom:1pt}
+.toc{padding:0}
+.toc-title{font-size:7.5pt;font-weight:600;letter-spacing:1.2pt;color:var(--primary-ink,var(--primary));
+           text-transform:uppercase;margin:0 0 6pt 10pt;opacity:0.85}
+.toc ol{margin:0;padding:0;list-style:none;counter-reset:toc-item}
+.toc li{counter-increment:toc-item;margin:0 0 1.5pt;page-break-inside:avoid;break-inside:avoid}
+.toc a{display:flex;align-items:baseline;gap:7pt;padding:4.5pt 8pt 4.5pt 10pt;
+       font-size:8.6pt;line-height:1.42;color:var(--ink-secondary,#434A46);text-decoration:none;
+       border-left:1.5px solid transparent;border-radius:0 4px 4px 0;
+       transition:color 0.14s ease,background-color 0.14s ease,border-color 0.14s ease}
+.toc a::before{content:counter(toc-item,decimal-leading-zero);font-size:7.5pt;font-weight:600;
+               color:var(--muted,#6B726E);font-variant-numeric:tabular-nums;flex-shrink:0;opacity:0.72}
+.toc a:hover{color:var(--primary-ink,var(--primary));background:var(--primary-soft,#EDF4F0);
+             border-left-color:var(--primary)}
+.toc a:hover::before{color:var(--primary-ink,var(--primary));opacity:1}
 
-/* --- headings: the outline -------------------------------------------- */
-.h1,.page h2{font-size:15pt;font-weight:700;letter-spacing:-0.1pt;color:var(--text);
-     border-top:2pt solid var(--primary);padding-top:14pt;margin:30pt 0 12pt;
-     page-break-after:avoid;scroll-margin-top:12pt}
-.h1:first-child,.page > h2:first-child{margin-top:6pt}
+/* --- main reading sheet ------------------------------------------------- */
+.page{background:var(--surface,#FFFFFF);border:1px solid var(--hairline,#E4E6E1);
+      border-radius:8px;box-shadow:0 1px 3px rgba(18,24,20,0.03),0 10px 30px -12px rgba(18,24,20,0.06);
+      padding:38pt 42pt 48pt;font-size:var(--body-size,10.5pt);line-height:1.72;
+      counter-reset:sec-idx}
 
-.h2,.page h3{font-size:12.5pt;font-weight:700;color:var(--primary);margin:20pt 0 8pt;
-     padding-left:8pt;border-left:3pt solid var(--primary);page-break-after:avoid}
-.h2.phase{display:flex;justify-content:space-between;align-items:baseline;
-     font-size:13pt;background:#F1F6FA;border-left-width:5pt;padding:8pt 12pt;
-     margin:18pt 0 10pt;border-radius:0 4pt 4pt 0}
-.h2 .mins{font-weight:400;font-size:9.5pt;color:var(--muted);white-space:nowrap}
+/* --- masthead & proportional phase rhythm bar --------------------------- */
+.hdr{margin-bottom:22pt;padding-bottom:18pt;border-bottom:1px solid var(--hairline,#E4E6E1);
+     position:relative}
+.hdr::after{content:"";position:absolute;left:0;bottom:-1px;width:48pt;height:2px;
+            background:var(--primary)}
+.eyebrow{display:inline-flex;align-items:center;gap:5pt;color:var(--primary-ink,var(--primary));
+         background:var(--primary-soft,#EDF4F0);border:1px solid var(--primary-border,#CBE0D5);
+         border-radius:3px;padding:2pt 7pt;font-size:8pt;font-weight:600;letter-spacing:1pt}
+.title{color:var(--text,#191C1A);font-size:var(--title-size,22pt);font-weight:700;
+       line-height:1.24;letter-spacing:-0.4pt;margin:10pt 0 0}
+.meta{color:var(--muted,#6B726E);font-size:9pt;margin-top:8pt;line-height:1.55;
+      font-variant-numeric:tabular-nums}
+.name-row{margin:10pt 0 4pt;padding:7pt 12pt;background:var(--surface-subtle,#FAF9F6);
+          border:1px solid var(--hairline,#E4E6E1);border-radius:5px;font-size:9.5pt;
+          color:var(--ink-secondary,#434A46)}
 
-.h3,.page h4{font-size:10.5pt;font-weight:700;margin:14pt 0 6pt;page-break-after:avoid}
+.phase-strip{margin-top:15pt;padding-top:12pt;border-top:1px dashed var(--hairline,#E4E6E1)}
+.phase-track{display:flex;gap:3px;height:5px;margin-bottom:8pt;border-radius:3px;overflow:hidden}
+.phase-seg{background:var(--primary);border-radius:2px;min-width:12px}
+.phase-seg.s0{opacity:0.42}.phase-seg.s1{opacity:0.68}.phase-seg.s2{opacity:1.0}.phase-seg.s3{opacity:0.55}.phase-seg.s4{opacity:0.80}
+.phase-legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6pt 10pt}
+.phase-chip{display:flex;align-items:baseline;justify-content:space-between;gap:6pt;
+            padding:4pt 8pt;background:var(--surface-subtle,#FAF9F6);
+            border:1px solid var(--hairline,#E4E6E1);border-radius:4px;font-size:8pt;line-height:1.35}
+.phase-chip-name{color:var(--ink-secondary,#434A46);font-weight:500;overflow:hidden;
+                 text-overflow:ellipsis;white-space:nowrap}
+.phase-chip-mins{color:var(--primary-ink,var(--primary));font-weight:600;white-space:nowrap;
+                 font-variant-numeric:tabular-nums}
 
-/* --- body -------------------------------------------------------------- */
-p{margin:0 0 8pt}
-.listlabel{margin:10pt 0 3pt}
-ul,ol{margin:0 0 10pt;padding-left:20pt}li{margin:0 0 5pt}
-ul.check{list-style:none;padding-left:4pt}ul.check li:before{content:"\2610  "}
-.instr{color:var(--text);margin:8pt 0 10pt;background:#FBFCFC;border-left:3pt solid #C9D6E2;
-       padding:7pt 10pt;border-radius:0 4pt 4pt 0}
+/* --- headings: editorial outline & section counters --------------------- */
+section{position:relative}
+.h1,.page h2{counter-increment:sec-idx;display:flex;align-items:baseline;gap:9pt;
+     font-size:14pt;font-weight:700;letter-spacing:-0.15pt;color:var(--text,#191C1A);
+     border-top:1px solid var(--hairline,#E4E6E1);padding-top:18pt;margin:32pt 0 13pt;
+     page-break-after:avoid;scroll-margin-top:18pt;position:relative}
+.h1::before,.page h2::before{content:counter(sec-idx,decimal-leading-zero);
+     font-size:8.5pt;font-weight:600;color:var(--primary-ink,var(--primary));
+     font-variant-numeric:tabular-nums;letter-spacing:0.5pt;opacity:0.82;flex-shrink:0}
+.page > section:first-of-type .h1,.page > h2:first-child{border-top:none;padding-top:2pt;margin-top:4pt}
 
-/* --- callouts: colour + border, so B+W keeps the distinction ----------- */
-.co{border:1pt solid var(--border);border-left-width:4pt;border-radius:5pt;
-    padding:10pt 13pt;margin:10pt 0 14pt;background:#FCFDFD;page-break-inside:avoid}
-.co-label{font-size:9.5pt;margin-bottom:4pt;display:flex;gap:6pt;align-items:baseline}
-.co-icon{font-size:11pt;line-height:1}
-.co.special{border-left-color:#3E8E63;background:#F4FAF7}
-.co.task{border-left-color:#5A82B4;background:#F5F8FC}
-.co.tnote,.co.snote{border-left-color:#C08A2E;background:#FDFAF2}
+.h2,.page h3{font-size:11.5pt;font-weight:700;color:var(--text,#191C1A);margin:20pt 0 8pt;
+     padding-left:9pt;border-left:2.5px solid var(--primary);page-break-after:avoid}
 
-/* --- tables ------------------------------------------------------------ */
-table{width:100%;border-collapse:separate;border-spacing:0;margin:6pt 0 16pt;
-      font-size:9pt;line-height:1.5;border:0.7pt solid var(--border);border-radius:5pt;
-      overflow:hidden}
-th,td{border-bottom:0.6pt solid var(--border);border-right:0.6pt solid var(--border);
-      padding:7pt 9pt;text-align:left;vertical-align:top}
+/* Teaching process phase headers: quiet timeline band */
+.h2.phase{display:flex;justify-content:space-between;align-items:center;gap:12pt;
+     font-size:11.8pt;background:var(--surface-subtle,#FAF9F6);
+     border:1px solid var(--hairline,#E4E6E1);border-left:3px solid var(--primary);
+     padding:8pt 13pt;margin:24pt 0 11pt;border-radius:0 6px 6px 0}
+.h2 .mins{font-weight:600;font-size:8.2pt;color:var(--primary-ink,var(--primary));
+          background:var(--primary-soft,#EDF4F0);border:1px solid var(--primary-border,#CBE0D5);
+          padding:1.5pt 7pt;border-radius:999px;white-space:nowrap;
+          font-variant-numeric:tabular-nums}
+
+.h3,.page h4{font-size:10.5pt;font-weight:600;color:var(--text,#191C1A);
+             letter-spacing:0.1pt;margin:16pt 0 6pt;page-break-after:avoid}
+
+/* --- body & prose rhythm ------------------------------------------------ */
+p{margin:0 0 9pt;color:var(--ink-secondary,#2E3330)}
+p b,li b,td b{color:var(--text,#191C1A);font-weight:600}
+.listlabel{margin:11pt 0 4pt;color:var(--text,#191C1A)}
+ul,ol{margin:0 0 11pt;padding-left:19pt;color:var(--ink-secondary,#2E3330)}
+li{margin:0 0 5.5pt;padding-left:2pt}
+li::marker{color:var(--muted,#6B726E);font-variant-numeric:tabular-nums}
+ul.check{list-style:none;padding-left:2pt}
+ul.check li::before{content:"\2610  ";color:var(--primary-ink,var(--primary));font-weight:600}
+
+.instr{color:var(--text,#191C1A);margin:9pt 0 11pt;background:var(--surface-subtle,#FAF9F6);
+       border:1px solid var(--hairline,#E4E6E1);border-left:2.5px solid var(--primary-mid,#7CA894);
+       padding:8pt 12pt;border-radius:0 5px 5px 0;font-size:9.8pt;line-height:1.65}
+
+/* --- callouts: restrained tonal hierarchy, zero rainbow clutter --------- */
+.co{border:1px solid var(--hairline,#E4E6E1);border-left-width:3px;border-radius:6px;
+    padding:11pt 14pt;margin:11pt 0 14pt;background:var(--surface,#FFFFFF);page-break-inside:avoid}
+.co-label{font-size:9pt;letter-spacing:0.2pt;margin-bottom:5pt;display:flex;gap:6pt;
+          align-items:center;color:var(--text,#191C1A)}
+.co-icon{display:inline-flex;align-items:center;justify-content:center;width:13pt;height:13pt;
+         color:var(--primary-ink,var(--primary));flex-shrink:0}
+.co-icon svg{width:100%;height:100%;display:block}
+.co p{color:var(--ink-secondary,#2E3330);line-height:1.68}
+
+/* Curriculum standard / special anchor */
+.co.special{border-color:var(--primary-border,#CBE0D5);border-left-color:var(--primary);
+            background:var(--primary-wash,#F4F9F6)}
+.co.special .co-label{color:var(--primary-ink,var(--primary))}
+
+/* Student executable task: crisp elevated surface */
+.co.task{border-color:var(--border,#D5D8D2);border-left-color:var(--primary);
+         background:var(--surface,#FFFFFF);box-shadow:0 1px 3px rgba(18,24,20,0.035)}
+.co.task .co-label{color:var(--primary-ink,var(--primary))}
+
+/* Teacher guidance / observation scaffolding: quiet editorial marginalia */
+.co.tnote,.co.snote{border-color:var(--hairline,#E4E6E1);border-left:2.5px solid #959E99;
+                    background:var(--surface-subtle,#FAF9F6);font-size:9.6pt}
+.co.tnote .co-icon,.co.snote .co-icon{color:#68726D}
+.co.tnote .co-label,.co.snote .co-label{color:#464E4A;font-size:8.8pt}
+
+/* --- tables: clean horizontal-rule publication style -------------------- */
+table{width:100%;border-collapse:separate;border-spacing:0;margin:8pt 0 16pt;
+      font-size:9.2pt;line-height:1.58;border:1px solid var(--border,#D5D8D2);border-radius:6px;
+      overflow:hidden;background:var(--surface,#FFFFFF);font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid var(--hairline,#E4E6E1);border-right:1px solid var(--hairline,#E4E6E1);
+      padding:7.5pt 10pt;text-align:left;vertical-align:top}
 th:last-child,td:last-child{border-right:none}
-tbody tr:last-child td{border-bottom:none}
-/* Rows never split across a page; the table itself may, otherwise a long table gets
-   pushed whole onto the next page and leaves half a page blank. */
+tbody tr:last-child td,table tr:last-child td{border-bottom:none}
 tr{page-break-inside:avoid;break-inside:avoid}
 thead{display:table-header-group}
-/* Two-character headers such as 「分钟」 were wrapping to one character per line. */
-th{background:#EDF2F6;font-weight:700;border-bottom:1.2pt solid #B8C6D2;
+th{background:var(--surface-muted,#F2F2EE);color:var(--text,#191C1A);font-weight:600;
+   font-size:8.8pt;letter-spacing:0.2pt;border-bottom:1px solid var(--border,#D5D8D2);
    white-space:nowrap;overflow-wrap:normal}
-table.headless td:first-child{font-weight:600;background:#FAFCFD}
-table tbody tr:nth-child(even) td{background:#FBFCFD}
-td{overflow-wrap:anywhere}
+table.headless td:first-child{font-weight:600;color:var(--text,#191C1A);
+                              background:var(--surface-subtle,#FAF9F6);width:24%}
+table tbody tr:nth-child(even) td{background:#FCFCFA}
+td{overflow-wrap:anywhere;color:var(--ink-secondary,#2E3330)}
 
-/* --- cards ------------------------------------------------------------- */
-.cards{display:flex;gap:12pt;margin:6pt 0 14pt}
-.card{flex:1;border:0.8pt solid var(--border);border-top:3pt solid var(--primary);
-      border-radius:5pt;padding:10pt 12pt;background:#FCFDFD;page-break-inside:avoid}
-.card-title{font-weight:700;font-size:9.5pt;margin-bottom:4pt}
-.card-body{font-size:9pt}
+/* --- KPI & summary cards ------------------------------------------------ */
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));
+       gap:10pt;margin:8pt 0 15pt}
+.card{border:1px solid var(--hairline,#E4E6E1);border-top:2px solid var(--primary);
+      border-radius:6px;padding:10pt 12pt;background:var(--surface-subtle,#FAF9F6);
+      page-break-inside:avoid}
+.card-title{font-weight:700;font-size:9.5pt;color:var(--primary-ink,var(--primary));
+            margin-bottom:4pt;line-height:1.35;font-variant-numeric:tabular-nums}
+.card-body{font-size:8.8pt;line-height:1.55;color:var(--ink-secondary,#3D4340)}
 
-/* --- worksheet primitives --------------------------------------------- */
+/* --- worksheet primitives & side-by-side comparison --------------------- */
 .fillin-row{margin:0 0 10pt}
-.fillin{display:inline-block;border-bottom:0.8pt solid var(--text);height:1.1em;
+.fillin{display:inline-block;border-bottom:1px solid var(--text,#191C1A);height:1.1em;
         vertical-align:baseline}
-.ans{margin:0 0 14pt}
-.ansline{border-bottom:0.7pt solid #C9CFD4}
-.cols{display:flex;gap:24pt}.cols>div{flex:1;min-width:0}
+.ans{margin:4pt 0 15pt;border:1px dashed var(--border,#D5D8D2);border-radius:5px;
+     padding:4pt 10pt;background:#FDFDFC}
+.ans.unruled{background:#FDFDFC}
+.ansline{border-bottom:1px solid #E2E5E0}
+.ansline:last-child{border-bottom:none}
 
-/* --- figures ----------------------------------------------------------- */
-.chart{margin:8pt 0 16pt;page-break-inside:avoid}
-.chart svg{display:block;width:100%;height:auto}
-.chart-note{color:var(--muted);font-size:8.5pt;line-height:1.5;margin-top:4pt}
-.figure{margin:8pt 0 16pt;page-break-inside:avoid;text-align:center}
-.figure img{max-width:100%;height:auto}
-.figure-caption{color:var(--muted);font-size:8.5pt;margin-top:5pt;text-align:left}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14pt;margin:8pt 0 14pt;
+      align-items:stretch}
+.cols>div{min-width:0;border:1px solid var(--hairline,#E4E6E1);border-radius:6px;
+          padding:11pt 13pt;background:var(--surface-subtle,#FAF9F6)}
+.cols>div>:first-child{margin-top:0}
+.cols>div>:last-child{margin-bottom:0}
 
-/* --- registry block types (source_card, number_line) -------------------- */
-.sourcecard{border:0.8pt solid var(--border);border-left:3pt solid var(--primary);
-            border-radius:4pt;padding:9pt 12pt;margin:8pt 0 14pt;
-            page-break-inside:avoid;background:#FCFDFD}
-.sourcecard .sc-head{font-size:9.5pt;margin-bottom:5pt}
-.sourcecard .sc-meta{color:var(--muted);font-weight:400}
-.sourcecard .sc-body{font-size:9.5pt;line-height:1.6;white-space:pre-wrap}
-.sourcecard .sc-link{font-size:8pt;color:var(--muted);margin-top:5pt;
+/* --- figures & inline vector charts ------------------------------------- */
+figure.chart{margin:10pt 0 16pt;padding:12pt 14pt 10pt;border:1px solid var(--hairline,#E4E6E1);
+             border-radius:6px;background:var(--surface,#FFFFFF);page-break-inside:avoid}
+figure.chart svg{display:block;width:100%;height:auto}
+.chart-note{color:var(--muted,#6B726E);font-size:8.5pt;line-height:1.5;margin-top:4pt}
+
+.figure{margin:10pt 0 16pt;padding:12pt;border:1px solid var(--hairline,#E4E6E1);
+        border-radius:6px;background:var(--surface-subtle,#FAF9F6);
+        page-break-inside:avoid;text-align:center}
+.figure img{max-width:100%;height:auto;border-radius:3px}
+.figure-caption{color:var(--muted,#6B726E);font-size:8.5pt;line-height:1.5;
+                margin-top:7pt;text-align:left}
+.figure-missing-box{padding:14pt;border:1px dashed var(--border,#D5D8D2);border-radius:4px;
+                    color:var(--muted,#6B726E);font-size:9pt}
+
+/* --- literature / source card & number line ----------------------------- */
+.sourcecard{border:1px solid var(--hairline,#E4E6E1);border-left:2.5px solid var(--primary-mid,#7CA894);
+            border-radius:6px;padding:11pt 14pt;margin:9pt 0 14pt;
+            page-break-inside:avoid;background:var(--surface-subtle,#FAF9F6)}
+.sourcecard .sc-head{font-size:9.5pt;margin-bottom:6pt;display:flex;flex-wrap:wrap;
+                     align-items:baseline;gap:4pt 8pt;color:var(--text,#191C1A)}
+.sourcecard .sc-meta{color:var(--muted,#6B726E);font-weight:400;font-size:8.3pt}
+.sourcecard .sc-body{font-size:9.4pt;line-height:1.68;color:var(--ink-secondary,#2E3330);
+                     white-space:pre-wrap}
+.sourcecard .sc-link{font-size:7.8pt;color:var(--muted,#6B726E);margin-top:7pt;
+                     padding-top:5pt;border-top:1px solid var(--hairline,#E4E6E1);
                      word-break:break-all}
-.sourcecard .sc-link a{color:var(--primary)}
+.sourcecard .sc-link a{color:var(--primary-ink,var(--primary));text-decoration:none;
+                       border-bottom:1px dotted var(--primary-mid,#7CA894)}
+.sourcecard .sc-link a:hover{border-bottom-style:solid}
 
 .numberline{margin:10pt 0 18pt;padding:0 8pt}
-.numberline .nl-bar{position:relative;height:28pt;border-top:1.5pt solid var(--text);
+.numberline .nl-bar{position:relative;height:28pt;border-top:1.5pt solid var(--text,#191C1A);
                     margin-top:14pt}
-.numberline .nl-tick{position:absolute;top:-6pt;width:0;border-left:1pt solid var(--text);
+.numberline .nl-tick{position:absolute;top:-6pt;width:0;border-left:1pt solid var(--text,#191C1A);
                      height:10pt}
 .numberline .nl-lab{position:absolute;top:11pt;left:0;transform:translateX(-50%);
                     font-size:8.5pt;white-space:nowrap}
@@ -145,45 +241,92 @@ td{overflow-wrap:anywhere}
                      border-top:8pt solid var(--primary);transform:translateX(-5pt)}
 .numberline .nl-mlab{position:absolute;top:-22pt;left:0;transform:translateX(-50%);
                      font-size:8.5pt;font-weight:600;white-space:nowrap;
-                     color:var(--primary)}
+                     color:var(--primary-ink,var(--primary))}
 
 /* --- misc -------------------------------------------------------------- */
 .pagebreak{page-break-after:always;border:none;margin:0;height:0}
-.footer{color:var(--muted);font-size:8pt;margin-top:24pt;border-top:0.6pt solid var(--rule);
-        padding-top:8pt}
+.footer{color:var(--muted,#6B726E);font-size:8pt;margin-top:28pt;
+        border-top:1px solid var(--hairline,#E4E6E1);padding-top:10pt}
 
 /* --- large display tables --------------------------------------------- */
 table.display-large td{font-size:18pt;font-weight:600;text-align:center;padding:10pt 12pt;
                        letter-spacing:0.5pt}
 
-/* --- screen: let the column breathe on wide displays ------------------- */
-@media screen and (min-width:1100px){
-  .page{max-width:8.4in;padding:40pt 44pt 52pt}
+/* --- lesson_map: 4-column teaching-design overview flowchart ------------ */
+.lesson-map{margin:10pt 0 16pt;page-break-inside:avoid}
+.lm-banner{border:1.1pt dashed var(--primary-border,#B4D3C5);border-radius:6px;
+           background:var(--primary-wash,#F6FAF8);padding:8pt 14pt;text-align:center;
+           color:var(--primary-ink,#1C4D38);font-size:10.5pt;font-weight:600;line-height:1.5}
+.lm-bottom{background:var(--surface-subtle,#FAF9F6);border-color:var(--border,#CBD2D8);
+           color:var(--text);font-size:9.2pt;font-weight:500;text-align:left}
+.lm-bridge{display:flex;justify-content:center;align-items:center;height:18pt;
+           color:var(--primary-mid,#4A7E66)}
+.lm-frame{border:1.1pt dashed var(--border,#B8C2C8);border-radius:8px;
+          background:var(--surface-subtle,#FAF9F6);padding:12pt 10pt}
+.lm-grid{display:grid;grid-template-columns:1.05fr 2.2fr 1.35fr 1.15fr;column-gap:12pt;
+         align-items:stretch}
+.lm-head{margin-bottom:10pt}
+.lm-colhead{display:flex;justify-content:center;align-items:center}
+.lm-colhead span{display:inline-block;padding:3.5pt 10pt;border-radius:999px;
+                 border:1px solid var(--primary-border,#B4D3C5);
+                 background:var(--primary-soft,#E9F3EE);color:var(--primary-ink,#1C4D38);
+                 font-size:8.6pt;font-weight:600;letter-spacing:0.03em;white-space:nowrap}
+.lm-cell{position:relative;display:flex;align-items:stretch}
+.lm-cell:not(:last-child)::after{content:"";position:absolute;top:50%;right:-12pt;
+                                 width:12pt;height:1.2px;background:var(--primary-mid,#5E8F78)}
+.lm-node{width:100%;border:1px solid var(--border,#C8D0D5);border-radius:7px;
+         background:var(--surface,#FFFFFF);padding:7pt 8.5pt;font-size:8.6pt;line-height:1.55;
+         color:var(--text);display:flex;align-items:center;
+         box-shadow:0 1px 2px rgba(20,30,25,.03)}
+.lm-stage{justify-content:center;text-align:center;font-weight:600;
+          color:var(--primary-ink,#1C4D38);border-color:var(--primary-border,#B4D3C5);
+          background:var(--primary-wash,#F6FAF8)}
+.lm-comp{justify-content:center;text-align:center;font-size:8.3pt;color:var(--ink-secondary);
+         background:var(--surface,#FFFFFF)}
+.lm-vrow{height:18pt;align-items:center}
+.lm-varrow{display:flex;justify-content:center;align-items:center;color:var(--primary-mid,#4A7E66)}
+
+/* --- responsive breakpoints -------------------------------------------- */
+@media screen and (max-width:1040px){
+  .shell,.shell.has-rail{display:block;max-width:8.2in;padding:20pt 16pt 36pt}
+  .rail{position:static;margin-bottom:14pt;padding:10pt 14pt;background:var(--surface,#FFFFFF);
+        border:1px solid var(--hairline,#E4E6E1);border-radius:8px}
+  .rail-kicker{display:none}
+  .toc-title{margin-left:0}
+  .toc ol{columns:2;column-gap:18pt}
+  .toc a{padding:3pt 4pt;border-left:none}
+  .page{padding:30pt 28pt 38pt}
 }
-@media screen and (max-width:760px){
-  .page{max-width:none;padding:18pt 14pt 28pt;box-shadow:none}
-  html{background:#fff}
-  .cards,.cols{display:block}
-  .card{margin-bottom:10pt}
+
+@media screen and (max-width:680px){
+  .shell,.shell.has-rail{padding:0}
+  html{background:var(--surface,#FFFFFF)}
+  .rail{margin:12pt 14pt 0;border-radius:6px}
+  .toc ol{columns:1}
+  .page{border:none;border-radius:0;box-shadow:none;padding:18pt 14pt 28pt}
+  .cards,.cols{grid-template-columns:1fr}
+  .phase-legend{grid-template-columns:1fr 1fr}
   table{font-size:8.5pt}
 }
 
-/* --- print: paper, not screen ----------------------------------------- */
+/* --- print: clean A4 paper output, monochrome-safe ---------------------- */
 @media print{
   html{background:#fff}
-  .page{max-width:none;margin:0;padding:0;box-shadow:none}
-  /* Anchor links are useless on paper, but the section list still helps a teacher
-     find their place — so keep it and pack it into two columns instead of dropping it. */
-  .toc{page-break-inside:avoid;page-break-after:avoid;padding:8pt 12pt;margin-bottom:14pt}
-  .toc ol{column-count:2;column-gap:20pt;font-size:8.5pt;line-height:1.4}
-  .toc a{border-bottom:none}
-  /* Keep every tint that carries meaning, and make sure a greyscale photocopy
-     still separates the bands: the borders do that work, not the colour. */
-  th{background:#EDF2F6 !important}
-  table tbody tr:nth-child(even) td{background:#FBFCFD !important}
-  .co.special,.co.task,.co.tnote,.co.snote,.sourcecard,.h2.phase,.instr{
-    background:#fff !important}
-  .h2.phase{border-top:1pt solid var(--border);border-bottom:1pt solid var(--border)}
+  .shell,.shell.has-rail{display:block;max-width:none;margin:0;padding:0}
+  .rail{position:static;border:1pt solid var(--border,#CBD2D8);border-left:3pt solid var(--primary);
+        border-radius:4pt;padding:7pt 12pt;margin:0 0 14pt;page-break-inside:avoid;
+        page-break-after:avoid}
+  .rail-kicker,.phase-track{display:none}
+  .toc-title{margin:0 0 4pt}
+  .toc ol{columns:2;column-gap:20pt}
+  .toc a{padding:1.5pt 0;border:none;color:var(--text)}
+  .page{max-width:none;margin:0;padding:0;border:none;border-radius:0;box-shadow:none}
+  th{background:#F0F2F0 !important}
+  table tbody tr:nth-child(even) td{background:#FAFAFA !important}
+  .co,.sourcecard,.h2.phase,.instr,.card,.cols>div,.chart,.figure{background:#fff !important;
+                                                                  box-shadow:none !important}
+  .ans{border:none;padding:0;background:#fff !important}
+  .ansline{border-bottom:0.7pt solid #C9CFD4}
   a{color:inherit;text-decoration:none}
-  a[href^="http"]:after{content:" (" attr(href) ")";font-size:7.5pt;color:var(--muted)}
+  .sourcecard .sc-link a{border-bottom:none}
 }

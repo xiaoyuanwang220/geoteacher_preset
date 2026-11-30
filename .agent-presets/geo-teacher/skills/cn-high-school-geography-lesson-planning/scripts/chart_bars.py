@@ -80,11 +80,14 @@ CJK_BODY_FONT = os.environ.get("CHART_CJK_BODY_FONT") or r"C:\Windows\Fonts\sims
 # Grey levels, not hues: print_color_adjust cannot be relied on for a printed sheet, and SVG
 # `fill` is content (it prints) while a CSS background is not.
 DEFAULT_COLORS = {
-    "ink": "#222222",     # text, solid bars, outlines
-    "mid": "#A3A3A3",     # third series fill
-    "muted": "#666666",   # note, secondary text
-    "rule": "#6E747A",    # axis line
-    "grid": "#DCE0E4",    # gridlines
+    "ink": "#222222",              # text, outlines, default B&W solid bars
+    "bar_solid": "",               # optional screen accent for series 0 (falls back to ink)
+    "bar_hollow_fill": "",         # optional screen tint for series 1 (falls back to paper)
+    "bar_hollow_stroke": "",       # optional screen stroke for series 1 (falls back to bar_solid)
+    "mid": "#A3A3A3",              # third series fill
+    "muted": "#666666",            # note, secondary text
+    "rule": "#6E747A",             # axis line
+    "grid": "#DCE0E4",             # gridlines
     "paper": "#FFFFFF",
 }
 
@@ -98,8 +101,8 @@ SERIES_STYLES = (
     {"fill_mode": "hollow", "tone": "ink", "dashed": True},
 )
 
-SVG_FONT_TITLE = "SimHei, 'Heiti SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif"
-SVG_FONT_BODY = "SimSun, 'Songti SC', 'Microsoft YaHei', 'Noto Serif CJK SC', serif"
+SVG_FONT_TITLE = "'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif"
+SVG_FONT_BODY = "Inter, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif"
 
 _UNKNOWN_SQUARE = "\u25a0"   # ■  — written as an escape so this source file never carries it
 _HOLLOW_SQUARE = "\u25a1"    # □  — safe substitute, triggers no lesson_common injection
@@ -710,6 +713,20 @@ def render_svg(layout: dict, colors: dict | None = None) -> str:
     plot_top = float(lay["plot_top"])
     plot_bottom = float(lay["plot_bottom"])
 
+    solid_c = pal.get("bar_solid") or pal["ink"]
+    hollow_fill = pal.get("bar_hollow_fill") or pal["paper"]
+    hollow_stroke = pal.get("bar_hollow_stroke") or solid_c
+
+    def _series_paint(style: dict) -> tuple[str, str, str]:
+        tone_key = style.get("tone", "ink")
+        dash = ' stroke-dasharray="4 2"' if style.get("dashed") else ""
+        if style.get("fill_mode") == "hollow":
+            fill = pal["paper"] if style.get("dashed") else hollow_fill
+            stroke = hollow_stroke if tone_key == "ink" else pal[tone_key]
+            return fill, stroke, dash
+        c = solid_c if tone_key == "ink" else pal[tone_key]
+        return c, c, dash
+
     # gridlines first, so bars sit on top of them
     for tick in lay.get("ticks") or []:
         out.append(
@@ -720,11 +737,11 @@ def render_svg(layout: dict, colors: dict | None = None) -> str:
     # bars: fill pattern = series identity
     for bar in lay.get("bars") or []:
         style = styles[bar.get("series_index", 0) % len(styles)] if styles else SERIES_STYLES[0]
-        fill = pal["paper"] if style.get("fill_mode") == "hollow" else pal[style.get("tone", "ink")]
-        dash = ' stroke-dasharray="4 2"' if style.get("dashed") else ""
+        fill, stroke, dash = _series_paint(style)
+        rx = ' rx="1.6"' if bar["w"] > 3.2 else ""
         out.append(
             f'<rect x="{_n(bar["x"])}" y="{_n(bar["y"])}" width="{_n(bar["w"])}" '
-            f'height="{_n(bar["h"])}" fill="{fill}" stroke="{pal[style.get("tone", "ink")]}" '
+            f'height="{_n(bar["h"])}"{rx} fill="{fill}" stroke="{stroke}" '
             f'stroke-width="{_n(rules["bar"])}"{dash}/>')
 
     # axis line + tick marks
@@ -774,11 +791,10 @@ def render_svg(layout: dict, colors: dict | None = None) -> str:
     for item in (lay.get("legend") or {}).get("items") or []:
         style = item.get("style") or SERIES_STYLES[0]
         sw = item["swatch"]
-        fill = pal["paper"] if style.get("fill_mode") == "hollow" else pal[style.get("tone", "ink")]
-        dash = ' stroke-dasharray="4 2"' if style.get("dashed") else ""
+        fill, stroke, dash = _series_paint(style)
         out.append(
             f'<rect x="{_n(sw["x"])}" y="{_n(sw["y"])}" width="{_n(sw["w"])}" '
-            f'height="{_n(sw["h"])}" fill="{fill}" stroke="{pal[style.get("tone", "ink")]}" '
+            f'height="{_n(sw["h"])}" rx="1.2" fill="{fill}" stroke="{stroke}" '
             f'stroke-width="{_n(rules["bar"] * 0.8)}"{dash}/>')
         out.append(
             f'<text x="{_n(item["label_x"])}" y="{_n(item["baseline"])}" '
