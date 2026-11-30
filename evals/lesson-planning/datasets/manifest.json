@@ -1,0 +1,74 @@
+{
+  "schema_version": "geo-eval-manifest-v1",
+  "updated_at": "2026-11-29",
+  "coverage_scope": [
+    "高中地理·区域发展（选择性必修2）",
+    "高中地理·自然地理（必修1 / 选择性必修1）"
+  ],
+  "calibration": [
+    {
+      "id": "C1",
+      "topic": "生态脆弱区的综合治理（早期结构合规对照）",
+      "domain": "regional",
+      "lesson_form": "full_45m",
+      "path": "outputs/教学设计/生态脆弱区的综合治理/lesson.json",
+      "role": "结构合规但待深化对照样例"
+    },
+    {
+      "id": "C2",
+      "topic": "热力环流",
+      "domain": "physical",
+      "lesson_form": "full_45m",
+      "path": "outputs/教学设计/verify-20261109-热力环流/lesson.json",
+      "role": "轻量高聚焦自然地理样例（任务密度正例）"
+    },
+    {
+      "id": "C3",
+      "topic": "待放入高质量10–15分钟比赛教案",
+      "domain": "regional",
+      "lesson_form": "segment_10_15m",
+      "path": "evals/lesson-planning/scenario-bank/regional/",
+      "role": "3分顶部人类标杆锚点"
+    }
+  ],
+  "regression": [
+    {
+      "id": "R1",
+      "topic": "生态脆弱区的综合治理",
+      "standard_code": "选必二-2.6",
+      "domain": "regional",
+      "lesson_form": "full_45m",
+      "frozen_rubric": "evals/lesson-planning/frozen-rubrics/rubric-2.6-v1.json",
+      "baseline_snapshot": "evals/lesson-planning/snapshots/iter-01-生态脆弱区的综合治理/baseline/lesson.json",
+      "candidate_snapshot": "evals/lesson-planning/snapshots/iter-01-生态脆弱区的综合治理/candidate/lesson.json",
+      "iteration_record": "evals/lesson-planning/iterations/iter-01-生态脆弱区的综合治理.md",
+      "status": "transferred_from_pilot_iter_01"
+    }
+  ],
+  "holdout": [
+    {
+      "id": "H1",
+      "topic": "资源枯竭型城市的转型发展",
+      "domain": "regional",
+      "lesson_form": "full_45m",
+      "path": "outputs/教学设计/资源枯竭型城市的转型发展/lesson.json",
+      "status": "untouched_for_migration_eval"
+    },
+    {
+      "id": "H2",
+      "topic": "大气受热过程",
+      "domain": "physical",
+      "lesson_form": "full_45m",
+      "path": "outputs/教学设计/verify-20261109-大气受热过程/lesson.json",
+      "status": "untouched_for_migration_eval"
+    },
+    {
+      "id": "H3",
+      "topic": "中国的耕地资源与粮食安全",
+      "domain": "regional",
+      "lesson_form": "full_45m",
+      "path": "outputs/教学设计/中国的耕地资源与粮食安全/lesson.json",
+      "status": "untouched_for_migration_eval"
+    }
+  ]
+}
