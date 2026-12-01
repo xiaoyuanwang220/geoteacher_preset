@@ -1,9 +1,10 @@
 {
   "schema_version": "geo-eval-manifest-v1",
-  "updated_at": "2026-11-29",
+  "updated_at": "2026-12-01",
   "coverage_scope": [
     "高中地理·区域发展（选择性必修2）",
-    "高中地理·自然地理（必修1 / 选择性必修1）"
+    "高中地理·自然地理（必修1 / 选择性必修1）",
+    "高中地理·人文地理（必修2）"
   ],
   "calibration": [
     {
@@ -24,11 +25,14 @@
     },
     {
       "id": "C3",
-      "topic": "待放入高质量10–15分钟比赛教案",
-      "domain": "regional",
+      "topic": "岭南凉茶的产业脉动——探工业区位因素",
+      "standard_code": "必修二-2.5",
+      "domain": "human",
       "lesson_form": "segment_10_15m",
-      "path": "evals/lesson-planning/scenario-bank/regional/",
-      "role": "3分顶部人类标杆锚点"
+      "source_type": "human_competition",
+      "path": "evals/lesson-planning/scenario-bank/human/工业区位因素.pdf",
+      "frozen_rubric": "evals/lesson-planning/frozen-rubrics/rubric-bx2-2.5-v1.json",
+      "role": "优秀人类比赛片段课校准锚点（初筛7/8 accept；精评D1=2,D2=2,D3=3,D4=2,D5=2；已完成首轮人机校准：明确D2认可前置旧知铺垫、D4备注比赛模拟学生与真实课堂节奏差异且区分可压缩数字人演示、D5板书重语义与术语准确不抠逐字一致）"
     }
   ],
   "regression": [
