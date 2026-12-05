@@ -21,6 +21,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve as resolvePath } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { checkDocsIntegrity } from './check-docs.mjs';
 
 // ── 路径（环境计算，不写死用户名） ────────────────────────────
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -1251,7 +1252,22 @@ async function checkRuntime() {
   return allOk;
 }
 
-// ── 12. .backups 提示 ───────────────────────────────────────
+// ── 12. 文档与开发技能完整性 ─────────────────────────────────
+function checkDocs() {
+  const r = checkDocsIntegrity(PROJECT_ROOT);
+  add('docs-ext', '文档无双后缀 (.md.md)', r.doubleExt.length === 0,
+    r.doubleExt.length === 0 ? `扫描 ${r.scannedCount} 份文档` : r.doubleExt.join(', '));
+  add('docs-abs', '文档无硬编码本机路径 (file:///)', r.absPaths.length === 0,
+    r.absPaths.length === 0 ? '0 处硬编码路径' : r.absPaths.join(', '));
+  add('docs-links', '文档与开发技能相对链接可达', r.brokenLinks.length === 0,
+    r.brokenLinks.length === 0 ? '0 处断链' : r.brokenLinks.slice(0, 5).join('; '));
+  add('docs-index', 'docs/ 全量登记于 docs/README.md', r.unindexed.length === 0,
+    r.unindexed.length === 0 ? '全部已索引' : `未索引: ${r.unindexed.join(', ')}`);
+  add('docs-stale', '现行文档与开发技能无已退役标识', r.staleRefs.length === 0,
+    r.staleRefs.length === 0 ? '0 处陈旧标识' : r.staleRefs.slice(0, 5).join('; '));
+}
+
+// ── 13. .backups 提示 ───────────────────────────────────────
 function checkBackups() {
   const bakDir = join(PROJECT_ROOT, '.backups');
   if (!existsSync(bakDir)) {
@@ -1285,6 +1301,7 @@ if (flags.source) {
   }
   checkRoutes();
   checkSkills();
+  checkDocs();
   await checkPipelineDiscipline();
   await checkQuestionPackage();
   checkDeployment();

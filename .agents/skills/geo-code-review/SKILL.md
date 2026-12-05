@@ -15,7 +15,7 @@ description: >-
 **审查对象**：
 - 本地改动：diff（staged / unstaged）、提交（commit）与补丁；
 - 插件代码：`.agent-presets/geo-teacher/plugins/*/index.js` 等；
-- composition 与 isolate 配置：`.agent-presets/geo-teacher/agent.cordis.yml`；
+- composition 与 isolate 配置：`.agent-presets/geo-teacher/cordis.patch.yml`；
 - 模型工具：`geo_*` 工具的 description / 输入输出 schema / render；
 - Skill：`.agents/skills/` 下开发 Skill、`.agent-presets/geo-teacher/skills/` 下教师 Skill；
 - 相关文档：README、`docs/`、使用指南、决策记录。
@@ -35,7 +35,7 @@ description: >-
 | `geo-doc-writing` | **写作审查**：文档、Skill、工具描述、可见文本 | 涉及文档与可见字符串 |
 
 **边界（必须遵守）**：
-- `npm run verify:geo` 全绿 **不能证明语义正确**（脚本只能查语法 / 导入 / apply 冒烟 / 双副本哈希 / YAML / isolate 白名单 / 静态路由 / 索引数据，查不出设计错误）；
+- `npm run verify:geo` 全绿 **不能证明语义正确**（脚本只能查语法 / 导入 / apply 冒烟 / 声明行与导出 / isolate 白名单 / 静态路由 / 文档完整性 / 索引数据，查不出设计错误）；
 - 代码审查**不替代**静态检查和运行时冒烟：修改插件 / composition 后必须重启 DSH 才能验证生效，未重启不得声称生效；
 - 可以按改动范围读取上述两个 Skill，但不复制它们的完整内容；涉及文档和可见文本时引用 `geo-doc-writing` 的命题保留与术语规则（`docs/术语表.md` 为唯一权威）。
 
@@ -58,12 +58,12 @@ description: >-
 
 **不能只读 diff**，还要读取足够的上下文：
 - 调用方和消费者：工具 `execute` → `geoKernel` 服务、原生附件交付 → 其它插件 / UI / 教师 Skill；
-- composition 与 isolate 配置（`agent.cordis.yml` 的 geo group）；
+- composition 与 isolate 配置（`cordis.patch.yml` 的 geo group）；
 - 工具输入输出 schema 与 render 函数；
-- HTTP 路由及 UI 消费方（`page.html` 的 fetch 端点）；
+- HTTP 路由及客户端 UI 消费方（`dsh-geo-teacher-ui`）；
 - 相关 Skill（教师技能如何描述与调用工具）；
 - 决策记录与模块规范文档（`docs/engineering/决策记录.md`、`docs/modules/*.md`）；
-- 缓存、索引、磁盘数据和运行时副本关系（双副本、`outputs/question-index.json`、`outputs/visionCache`）。
+- 缓存、索引与磁盘数据关系（`outputs/question-index.json`、`outputs/solve-runs.json`）。
 
 **审查重点是当前改动是否破坏既有契约**（返回值结构、字段名、路由、服务名、工具名、行为顺序），而不是罗列风格问题。
 
@@ -71,10 +71,10 @@ description: >-
 
 #### DSH 生命周期与服务边界
 - `inject` / `ctx.get()` / `ctx.provide()` 是否正确：可选服务用 `ctx.get()` + undefined 检查；硬依赖才声明 `inject`；
-- `ctx.provide()` 的服务名必须同步加入 `agent.cordis.yml` geo group 的 **isolate 白名单**（当前为 `geoKernel: true`），否则服务泄漏到根 realm，挂载审计拒绝；
+- `ctx.provide()` 的服务名必须同步加入 `cordis.patch.yml` geo group 的 **isolate 白名单**（当前为 `geoKernel: true`），否则服务泄漏到根 realm，挂载审计拒绝；
 - 注册、副作用、清理是否属于正确生命周期：`ctx.effect()` 是否返回 disposer、`ctx.on()` 是否清理、`webServer.register` 是否挂在当前 fiber；
-- 重载或旧 generation：standing generation 在进程存活期内**永不 dispose**，改 `agent.cordis.yml` 后旧代路由 / 服务仍占用 → 重复路由只能靠重启释放；审查时区分"源码内重复"与"进程内旧代残留"；
-- 跨插件通信必须经 `geoKernel` 等正式服务接口，**不得**直接 import 对方模块或宿主包（C: 运行时副本无 node_modules，裸 import 会失败），不得形成隐式耦合（共享模块变量、以文件读写当通信通道）。
+- 重载或旧 generation：standing generation 在进程存活期内**永不 dispose**，改 `cordis.patch.yml` 后旧代路由 / 服务仍占用 → 重复路由只能靠重启释放；审查时区分"源码内重复"与"进程内旧代残留"；
+- 跨插件通信必须经 `geoKernel` 等正式服务接口，**不得**直接 import 对方内部模块或宿主私有子路径，不得形成隐式耦合（共享模块变量、以文件读写当通信通道）。
 
 #### 工具和模型可见契约
 - 工具 description 是否准确：触发词、铁律、参数含义、返回值说明与实现一致；

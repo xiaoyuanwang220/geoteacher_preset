@@ -90,7 +90,7 @@ description: Use when modifying geo-teacher plugins, composition, or skills — 
 - 运行时 duplicate route 错误无法通过静态扫描发现——只能靠重启后冒烟。
 
 ### 4. 新增插件/工具
-- 本地插件一律走**包子路径导出**：先在 `package.json` 的 `exports` 加 `./plugins/<name>`，再在 `cordis.patch.yml` 的 geo group 写 `@geo-edu/dsh-geo-teacher-preset/plugins/<name>`。
+- 本地插件一律走**包子路径导出**：先在 `package.json` 的 `exports` 加 `./plugins/<name>`，再在 `cordis.patch.yml` 的 geo group 写 `geospark-ai-preset/plugins/<name>`。
   **不要**写 `./plugins/<name>/index.js`——声明行的 `baseUrl` 是 profile 目录，相对路径会 `ERR_MODULE_NOT_FOUND`，导致整个 preset 挂载失败并写入 `record.broken`。
 - 工具 `ctx.tools.register({ name: 'geo_*', ... })` 前，先用 `ctx.get('tools')` 检查注册表是否存在。
 - 若工具注册失败（报 "without inject"），需在插件声明 `inject: ['tools']`。

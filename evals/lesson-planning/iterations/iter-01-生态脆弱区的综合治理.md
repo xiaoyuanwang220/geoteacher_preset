@@ -1,7 +1,7 @@
 # 迭代记录 #01｜《生态脆弱区的综合治理》（首轮试点闭环）
 
 > 对应标准：[rubric-standard.md](file:///E:/geo_edu_agent/evals/lesson-planning/standards/rubric-standard.md)
-> 对应方案：[地理教学设计评测与生成闭环方案.md](file:///E:/geo_edu_agent/docs/proposals/地理教学设计评测与生成闭环方案.md)
+> 对应标准：[standards/rubric-standard.md](../standards/rubric-standard.md)（v1 总体方案已落地并由现行标准取代，历史见 Git）
 > 本课题状态：已完成基线诊断与首轮生成改进，**自动转入回归集（Regression Set）**；下一轮迁移验证将在未参与本轮修改的独立留出课题（《资源枯竭型城市的转型发展》《大气受热过程》）上执行。
 
 ---

@@ -25,7 +25,7 @@
 ## 二、已完成工作与核心文件地图
 
 ### 1. 方案与评测/RSI 资产库（唯一权威位置：`evals/lesson-planning/`）
-- 总体方案：[docs/proposals/地理教学设计评测与生成闭环方案.md](file:///E:/geo_edu_agent/docs/proposals/地理教学设计评测与生成闭环方案.md)
+- 现行评测标准（v1/v2 方案已落地并清理，历史见 Git）：[standards/rubric-standard.md](standards/rubric-standard.md)
 - 资产库总说明：[evals/lesson-planning/README.md](file:///E:/geo_edu_agent/evals/lesson-planning/README.md)
 - 评测标尺（人类教研评课纪要 ＋ RSI 机读 JSON 双视图）：
   - 外部教案初筛卡：[evals/lesson-planning/standards/screen-card.md](file:///E:/geo_edu_agent/evals/lesson-planning/standards/screen-card.md)
