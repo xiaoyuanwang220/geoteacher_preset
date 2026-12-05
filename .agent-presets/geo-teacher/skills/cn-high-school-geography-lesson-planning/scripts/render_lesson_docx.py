@@ -663,6 +663,33 @@ def _emit_chart(doc, blk, theme):
     doc.add_paragraph(style="LC Spacer")
 
 
+def _emit_diagram(doc, blk, theme):
+    """Geography diagram -> 300-DPI PNG drawn from the same pt geometry as HTML SVG."""
+    try:
+        import io
+
+        import diagram_geo
+    except ImportError as exc:
+        add_md(doc.add_paragraph(style="LC Muted"), f"示意图组件不可用：{exc}")
+        return
+    layout = diagram_geo.compute_layout(blk, width_pt=theme.content_width * 72.0)
+    if not layout.get("ok"):
+        add_md(doc.add_paragraph(style="LC Muted"),
+               f"示意图数据有误：{layout.get('error', '未知原因')}")
+        return
+    try:
+        png = diagram_geo.render_png(layout, dpi=300)
+    except diagram_geo.DiagramError as exc:
+        add_md(doc.add_paragraph(style="LC Muted"), f"示意图渲染失败：{exc}")
+        return
+    width_in = min(6.4, max(2.0, layout["width"] / 72.0))
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.space_after = Pt(2)
+    p.add_run().add_picture(io.BytesIO(png), width=Inches(width_in))
+    doc.add_paragraph(style="LC Spacer")
+
+
 #: Raster formats python-docx can hand to Word unchanged (Word sniffs the bytes, so the
 #: extension is not what decides — these are the ones it reliably accepts).
 _DOCX_NATIVE_IMAGE_SUFFIXES = frozenset(
@@ -815,6 +842,7 @@ _EMITTERS = {
     "fill_table": _emit_fill_table,
     "number_line": _emit_number_line,
     "chart": _emit_chart,
+    "diagram": _emit_diagram,
     "figure": _emit_figure,
 }
 

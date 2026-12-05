@@ -71,6 +71,9 @@ _IMAGE_FAILURE_MARKERS = (
     "图片读取失败",
     "图片嵌入失败",
     "SVG 光栅化失败",
+    "示意图组件不可用",
+    "示意图数据有误",
+    "示意图渲染失败",
 )
 
 _MATERIAL_NUM_RE = re.compile(r"^\s*材料\s*(\d+)\b|^\s*材料\s*(\d+)(?=[\s｜|:：·—\-])")
@@ -139,10 +142,23 @@ def _count_figure_blocks(document: dict, shared: dict | None = None) -> int:
 def _block_visible_texts(blk: dict) -> list[str]:
     """Extract user-visible text strings from a leaf block (excluding URLs)."""
     texts: list[str] = []
-    for key in ("text", "title", "label", "name", "caption", "note"):
+    for key in ("text", "title", "label", "name", "caption", "note", "center_label", "axis_label"):
         val = blk.get(key)
         if isinstance(val, str) and val.strip():
             texts.append(val)
+    for list_key in ("nodes", "edges", "zones"):
+        seq = blk.get(list_key)
+        if isinstance(seq, list):
+            for entry in seq:
+                if isinstance(entry, str) and entry.strip():
+                    texts.append(entry)
+                elif isinstance(entry, dict):
+                    for subk in ("label", "sublabel", "name", "features", "measure"):
+                        sv = entry.get(subk)
+                        if isinstance(sv, str) and sv.strip():
+                            texts.append(sv)
+                        elif isinstance(sv, list):
+                            texts.extend(str(x) for x in sv if isinstance(x, str) and x.strip())
     items = blk.get("items")
     if isinstance(items, list):
         for item in items:

@@ -494,3 +494,99 @@ test('教学思路总览图 lesson_map：HTML 渲染四栏流程框图且与 DOC
     }
   }
 });
+
+test('地理示意图 diagram：cycle/process/zones 在 HTML 输出矢量 SVG 且在 DOCX 嵌入同源高分 PNG', { skip }, t => {
+  const out = tmp(t, 'diagram-ok');
+  const src = join(out, 'diag.json');
+  fs.writeFileSync(src, JSON.stringify({
+    documents: [{
+      id: '地理图件', audience: 'teacher', title: '地理图件测试',
+      sections: [{
+        heading: '机制与分区示意图',
+        blocks: [
+          {
+            type: 'diagram', kind: 'cycle',
+            title: '图1  浑善达克沙地人地耦合退化正反馈回环',
+            center_label: '生态退化正反馈',
+            nodes: [
+              { id: 'a', label: '过渡带干旱风沙本底与降水波动', sublabel: '蒸发为降水5.3倍' },
+              { id: 'b', label: '超载过牧与盲目垦殖', role: 'human' },
+              { id: 'c', label: '草场植被退化与幼苗断代', role: 'warning' },
+              { id: 'd', label: '风蚀活化与流沙扩展', role: 'highlight' },
+            ],
+            edges: [
+              { from: 'a', to: 'b', label: '生计压力叠加' },
+              { from: 'b', to: 'c', label: '啃食破坏' },
+              { from: 'c', to: 'd', label: '春季风蚀' },
+              { from: 'd', to: 'a', label: '水分更趋恶化', feedback: true, dashed: true },
+            ],
+            note: '人地耦合退化示意',
+          },
+          {
+            type: 'diagram', kind: 'process',
+            title: '图2  城镇化冲击与湿地治污逆转过程',
+            nodes: [
+              { id: 'p1', label: '农田转为工业用地' },
+              { id: 'p2', label: '废水直排与河涌淤塞', role: 'warning' },
+              { id: 'p3', label: '学生填写衰落表现', role: 'blank' },
+              { id: 'p4', label: '拆厂建湿地就地治污', role: 'highlight' },
+            ],
+            edges: [
+              { from: 'p1', to: 'p2', label: '排污截流' },
+              { from: 'p2', to: 'p3', label: '空间恶化' },
+              { from: 'p3', to: 'p4', label: '倒逼治理' },
+              { from: 'p4', to: 'p2', label: '生态修复逆转水质', feedback: true, dashed: true },
+            ],
+          },
+          {
+            type: 'diagram', kind: 'zones', orientation: 'vertical',
+            axis_label: '北 → 南 空间分异',
+            title: '图3  正蓝旗南北自然本底与分区治理',
+            zones: [
+              { name: '北部沙地草原区', share: 66, features: '风沙强、水分敏感', measure: '围封禁牧与工程固沙', role: 'warning' },
+              { name: '南部丘陵草甸区', share: 34, features: '水热条件较好', measure: '舍饲圈养与奶食品加工', role: 'highlight' },
+            ],
+          },
+        ],
+      }],
+    }],
+  }, null, 1), 'utf8');
+  renderBoth(src, out);
+
+  const htmlRaw = fs.readFileSync(join(out, '地理图件.html'), 'utf8');
+  assert.equal((htmlRaw.match(/data-diagram-ok="1"/g) || []).length, 3, 'HTML 应输出 3 幅合法 diagram SVG');
+  assert.match(htmlRaw, /data-diagram-kind="cycle"/);
+  assert.match(htmlRaw, /data-diagram-kind="process"/);
+  assert.match(htmlRaw, /data-diagram-kind="zones"/);
+  assert.ok(!htmlRaw.includes('\u25a0'), 'SVG 不得输出 ■');
+
+  const { media, clean } = docxImages(join(out, '地理图件.docx'));
+  assert.equal(media, 3, 'DOCX 应嵌入 3 幅同源高分 PNG');
+  assert.ok(clean, 'DOCX 不应有失败占位文字');
+
+  const verifyOut = py([join(SCRIPTS, 'verify_rendered_outputs.py'), src,
+    '--format', 'both', '--outdir', out], { stdio: 'pipe' });
+  assert.match(verifyOut, /verified /);
+});
+
+test('地理示意图 diagram：非法 kind 在 HTML/DOCX 给出可读提示且被代码闸门拦截', { skip }, t => {
+  const out = tmp(t, 'diagram-bad');
+  const src = join(out, 'bad_diag.json');
+  fs.writeFileSync(src, JSON.stringify({
+    documents: [{
+      id: '坏示意图', audience: 'teacher', title: '坏示意图测试',
+      sections: [{
+        heading: '测试',
+        blocks: [{ type: 'diagram', kind: 'unknown_kind', nodes: ['甲', '乙'] }],
+      }],
+    }],
+  }, null, 1), 'utf8');
+  renderBoth(src, out);
+  const htmlRaw = fs.readFileSync(join(out, '坏示意图.html'), 'utf8');
+  assert.match(htmlRaw, /示意图数据有误/, 'HTML 应给出可读提示而非空白');
+  assert.throws(
+    () => py([join(SCRIPTS, 'verify_rendered_outputs.py'), src,
+      '--format', 'both', '--outdir', out], { stdio: 'pipe' }),
+    /示意图数据有误|FAIL/,
+    '代码闸门应检出 DOCX 中的示意图错误占位');
+});

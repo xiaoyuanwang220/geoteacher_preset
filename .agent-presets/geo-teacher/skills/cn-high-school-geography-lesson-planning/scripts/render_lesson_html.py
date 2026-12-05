@@ -209,6 +209,34 @@ def render_chart_block(blk: dict, theme: Theme | None = None) -> str:
     return f"<figure class=\"chart\">{svg}</figure>"
 
 
+def render_diagram_block(blk: dict, theme: Theme | None = None) -> str:
+    """Geography diagram (cycle / process / zones): geometry from diagram_geo, inline SVG."""
+    try:
+        import diagram_geo
+    except ImportError as exc:  # pragma: no cover
+        return (f"<div class=\"diagram\"><p class=\"chart-note\">示意图组件不可用："
+                f"{md(str(exc))}</p></div>")
+    layout = diagram_geo.compute_layout(blk, width_pt=FIGURE_MAX_WIDTH_PT)
+    if not layout.get("ok"):
+        return (f"<div class=\"diagram\"><p class=\"chart-note\">示意图数据有误："
+                f"{md(str(layout.get('error', '未知原因')))}</p></div>")
+    pal = _derived_palette(theme or Theme(None))
+    diag_colors = {
+        "ink": "#191C1A",
+        "muted": "#5C6661",
+        "accent": pal["primary_ink"],
+        "accent_soft": pal["primary_soft"],
+        "accent_border": pal["primary_border"],
+        "box_fill": "#FAFBF9",
+        "box_border": "#7A8781",
+        "edge": "#3D4B45",
+        "grid": "#DCE2DF",
+        "paper": "#FFFFFF",
+    }
+    svg = diagram_geo.render_svg(layout, colors=diag_colors)
+    return f"<figure class=\"diagram\">{svg}</figure>"
+
+
 def md(text) -> str:
     t = escape(normalize_text(text), quote=True)
     t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
@@ -491,6 +519,8 @@ def render_block(blk: dict, theme: Theme) -> str:
                 f"</div></div>")
     if t == "chart":
         return render_chart_block(blk, theme)
+    if t == "diagram":
+        return render_diagram_block(blk, theme)
     if t == "figure":
         return render_figure_block(blk)
     if blk.get("text"):
@@ -564,6 +594,142 @@ def _phase_strip(sections: list) -> str:
             f"<div class=\"phase-legend\">{chips}</div></div>")
 
 
+def _is_activity_table(blk: dict) -> bool:
+    """Detect the core '教师活动｜学生活动｜设计意图' table in a teaching phase."""
+    if _btype(blk) != "table":
+        return False
+    headers = "".join(str(h) for h in coerce_headers(blk))
+    return ("教师活动" in headers) or ("学生活动" in headers)
+
+
+def _extract_drawer_tags(blocks: list[dict]) -> list[str]:
+    """Build concise pill tags like ['材料1', '任务1'] for a collapsed phase drawer."""
+    tags: list[str] = []
+
+    def add(tag: str):
+        t = tag.strip()
+        if t and t not in tags:
+            tags.append(t)
+
+    def scan(blks):
+        for b in blks or []:
+            if not isinstance(b, dict):
+                continue
+            bt = _btype(b)
+            if bt == "group":
+                scan(b.get("blocks", []))
+            elif bt in ("h2", "h3"):
+                txt = str(b.get("text") or "").strip()
+                m = re.match(r"^(材料\s*\d+|图\s*\d+|表\s*\d+)", txt)
+                add(m.group(1).replace(" ", "") if m else txt.split("｜")[0][:10])
+            elif bt == "instructions":
+                txt = str(b.get("text") or "").strip()
+                m = re.match(r"^(任务\s*\d+|活动\s*\d+)", txt)
+                add(m.group(1).replace(" ", "") if m else "学生活动任务")
+            elif bt == "callout" and _resolve_callout_kind(b) == "student-task":
+                lbl = str(b.get("label") or "").strip()
+                m = re.match(r"^(任务\s*\d+|活动\s*\d+)", lbl)
+                add(m.group(1).replace(" ", "") if m else "任务")
+            elif bt == "diagram":
+                txt = str(b.get("title") or "").strip()
+                m = re.match(r"^(图\s*\d+)", txt)
+                add(m.group(1).replace(" ", "") if m else "示意图")
+            elif bt == "chart":
+                txt = str(b.get("title") or "").strip()
+                m = re.match(r"^(图\s*\d+)", txt)
+                add(m.group(1).replace(" ", "") if m else "数据图")
+
+    scan(blocks)
+    return tags[:5]
+
+
+_DRAWER_ICON_SVG = (
+    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" '
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M2.5 4.2a1.2 1.2 0 0 1 1.2-1.2h3l1.2 1.4h4.4a1.2 1.2 0 0 1 1.2 1.2v6.2'
+    'a1.2 1.2 0 0 1-1.2 1.2H3.7a1.2 1.2 0 0 1-1.2-1.2V4.2z"/></svg>'
+)
+
+_CHEVRON_SVG = (
+    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" '
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M6 3.5L10.5 8L6 12.5"/></svg>'
+)
+
+
+def _render_teacher_process_section(h1: str, blocks: list[dict], theme: Theme) -> str:
+    """In teacher lesson plans, show each phase's teaching/student activities first and
+    fold supporting materials & task cards into a clean Apple-style collapsible drawer."""
+    preface: list[dict] = []
+    phases: list[tuple[dict, list[dict]]] = []
+    cur_hdr: dict | None = None
+    cur_body: list[dict] = []
+
+    for blk in blocks:
+        if _btype(blk) == "phase_header":
+            if cur_hdr is not None:
+                phases.append((cur_hdr, cur_body))
+            cur_hdr = blk
+            cur_body = []
+        elif cur_hdr is None:
+            preface.append(blk)
+        else:
+            cur_body.append(blk)
+    if cur_hdr is not None:
+        phases.append((cur_hdr, cur_body))
+
+    parts = ["<section class=\"process-section\">", h1]
+    if any(body for _, body in phases):
+        parts.append(
+            "<div class=\"process-toolbar\">"
+            "<span class=\"process-hint\">核心教学活动优先呈现，各环节配套材料默认折叠，点击按需展开</span>"
+            "<button type=\"button\" class=\"glass-btn\" data-toggle-drawers=\"open\" "
+            "onclick=\"(function(btn){var sec=btn.closest('section');"
+            "var ds=sec.querySelectorAll('details.phase-drawer');"
+            "var opening=btn.getAttribute('data-toggle-drawers')==='open';"
+            "ds.forEach(function(d){d.open=opening;});"
+            "btn.setAttribute('data-toggle-drawers',opening?'close':'open');"
+            "btn.textContent=opening?'收起全部材料':'展开全部材料';})(this)\">"
+            "展开全部材料</button></div>"
+        )
+    for blk in preface:
+        parts.append(render_block(blk, theme))
+
+    for ph_hdr, body in phases:
+        primary: list[dict] = []
+        materials: list[dict] = []
+        for blk in body:
+            bt = _btype(blk)
+            if _is_activity_table(blk) or (bt == "callout" and _resolve_callout_kind(blk) == "teacher-note"):
+                primary.append(blk)
+            else:
+                materials.append(blk)
+
+        parts.append("<div class=\"phase-card\">")
+        parts.append(render_block(ph_hdr, theme))
+        for blk in primary:
+            parts.append(render_block(blk, theme))
+        if materials:
+            tags = _extract_drawer_tags(materials)
+            tag_html = "".join(f"<span class=\"drawer-tag\">{md(t)}</span>" for t in tags)
+            inner = "".join(render_block(blk, theme) for blk in materials)
+            parts.append(
+                "<details class=\"phase-drawer\">"
+                "<summary class=\"phase-drawer-summary\">"
+                f"<span class=\"drawer-icon\">{_DRAWER_ICON_SVG}</span>"
+                "<span class=\"drawer-label\">查看本环节配套材料与任务</span>"
+                f"<span class=\"drawer-tags\">{tag_html}</span>"
+                f"<span class=\"drawer-chevron\">{_CHEVRON_SVG}</span>"
+                "</summary>"
+                f"<div class=\"phase-drawer-body\">{inner}</div>"
+                "</details>"
+            )
+        parts.append("</div>")
+
+    parts.append("</section>")
+    return "".join(parts)
+
+
 def render(data: dict, source_dir: Path | str | None = None) -> str:
     global _SOURCE_DIR
     _SOURCE_DIR = Path(source_dir).resolve() if source_dir is not None else None
@@ -600,6 +766,9 @@ def render(data: dict, source_dir: Path | str | None = None) -> str:
         heading = str(section.get("heading", "")).rstrip(": ")
         h1 = f"<h2 class=\"h1\" id=\"{sid}\"><span>{md(heading)}</span></h2>"
         blocks = list(section.get("blocks", []))
+        if (not theme.student_doc) and any(_btype(b) == "phase_header" for b in blocks):
+            out.append(_render_teacher_process_section(h1, blocks, theme))
+            continue
         unit = [h1]
         glued = 0
         while blocks and glued < 4 and _btype(blocks[0]) in LIGHT_TYPES:

@@ -32,6 +32,7 @@
 | `table` | `headers[]`、`rows[][]` | 常规数据表、对比表（**禁止给含长句的表格加 `display:"large"`**，该样式为 18pt 居中大字，仅用于单字/短数字展示卡） |
 | `fill_table` | `headers[]`、`rows`、`blank_rows`、`row_height_pt` | 待填表格；**必须至少一行可填写空白单元格**，多行分类表可设 `row_height_pt`（如 `48`—`60`）避免空白过高 |
 | `chart` | `title`、`categories[]`、`series[{name, values[]}]`、`max`、`unit`、`note` | 定量对比条形图（HTML 渲染主题矢量 SVG，DOCX 渲染同源几何高清 PNG；`note` 写数据来源与口径） |
+| `diagram` | `kind`（`cycle`/`process`/`zones`）、`title`、`note`；循环/过程用 `nodes[{id, label, sublabel, role}]`、`edges[{from, to, label, feedback, dashed}]`、`center_label`；分区用 `orientation`（`vertical`/`horizontal`）、`axis_label`、`zones[{name, share, features, measure, role}]` | **地理专属机制与空间示意图**（HTML 渲染矢量 SVG，DOCX 渲染同源 300-DPI 高清 PNG；支持人地反馈循环图、因果过程回环图、区域空间分区/人地结构图；节点或分区设 `role:"blank"` 可直接生成学生填图留白框） |
 | `figure` | `src`、`alt`（必填）、`caption`、`width_in` | 嵌入已核验原图或真题配图（HTML 转 base64 单文件内联，DOCX 嵌入位图；不支持直接塞 `.svg` 进 DOCX） |
 | `cards` | `items[{title, text}]` | 关键指标看板、核心数据概览卡（HTML 渲染网格指标卡，DOCX 渲染并列边框格） |
 | `lesson_map` | `theme_context`、`columns[4]`、`rows[{stage, questions, content, competencies}]`、`after_class` | **教学思路总览图**（置于「教学过程」之前，HTML 渲染四栏带连线与推进箭头的流程框图，DOCX 渲染同源结构表；其中 `content` 列须凝练对齐教材核心知识结构并与左侧 `questions` 1:1 咬合，每行 2 个核心知识主题、不罗列细碎考点提纲） |
@@ -45,6 +46,7 @@
 
 **结构化表征与版式纪律（同源异构呈现）**：同一份 `lesson.json` 同时驱动 HTML（数字出版级多组件视觉呈现）与 DOCX（规整可编辑文档呈现），文字与数据严格一致。写作材料源时：
 - **多组定量变化或规模对比优先用 `chart` 矢量图或 `cards` 指标卡**（一节课含定量数据时，至少将 1—2 组核心对比数据渲染为 `chart` 或 `cards`，不把关键数字全部埋进纯文字段落或密排表格）；
+- **地理要素反馈循环、因果演变过程与区域空间分区优先用 `diagram` 地理示意图**（如人地退化回环、热力环流、流域上中下游或区域南北空间分区治理图），避免把空间与过程机制退化为纯文字段落或密排表格；
 - **双时期、正反案例或双方案对比优先用 `columns` 并排对照**；
 - **组件语义不倒置**：学案中的「阅读材料」用 `source_card`/`table`/`chart`/`cards`/`columns`/`paragraph` 承载，「学生执行任务」才用 `callout (kind:"student-task")` 承载；
 - **结构与留白干净**：学生学习材料按认知阶段拆分为多个 `section`（不把全部材料与任务塞进同一个「材料与任务」节，确保 HTML 侧边大纲正常生成）；`phase_header.name` 中不再重复写「（约X分钟）」（渲染器自动显示 `minutes`）；教师版教学过程不重复嵌入学生的空白 `workspace`/`labeled_box`。
