@@ -297,7 +297,16 @@ async function checkApply() {
         cfg.outputPath = join(tmpdir(), 'geo-verify', 'outputs');
         cfg.workspaceRoot = join(tmpdir(), 'geo-verify');
       }
+      const beforeTools = registered.length;
       plugin.apply(ctx, cfg);
+      if (registered.length > beforeTools) {
+        const inj = Array.isArray(plugin.inject) ? plugin.inject : [];
+        if (!inj.includes('tools')) {
+          add('apply', `工具注入声明: ${basename(dirname(f))}/index.js`, false,
+            '调用了 ctx.tools.register 但未声明 inject: [\'tools\']');
+          allOk = false;
+        }
+      }
     } catch (e) {
       add('apply', `apply 冒烟: ${basename(dirname(f))}/index.js`, false, (e && e.message) || String(e));
       allOk = false;
