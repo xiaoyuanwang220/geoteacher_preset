@@ -567,9 +567,6 @@ const SKILL_TIER = {
   'geo-question-explainer': 'workflow',
   'geo-question-generator': 'workflow',
   'cn-high-school-geography-lesson-planning': 'reference',
-  'geo-code-review': 'normative',
-  'geo-dev-checklist': 'normative',
-  'geo-doc-writing': 'normative',
   'geo-textbook-reverse': 'normative',
 };
 

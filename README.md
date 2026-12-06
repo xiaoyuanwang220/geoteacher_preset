@@ -125,7 +125,7 @@ test/                            行为与边界测试套件
 完整目录见 **[项目文档总索引](docs/README.md)**：
 
 - **快速了解与上手**：[项目介绍与研究规划](docs/项目介绍与研究规划.md) ｜ [使用指南](docs/使用指南.md) ｜ [共享术语表](docs/术语表.md)
-- **工程基线与全局台账**：[验收待办](docs/engineering/验收待办.md) ｜ [决策记录](docs/engineering/决策记录.md) ｜ [DSH 运行基线](docs/engineering/DSH-运行基线.md) ｜ [开发与技能规范](docs/engineering/开发与技能规范.md)
+- **工程基线与全局台账**：[验收待办](docs/engineering/验收待办.md) ｜ [决策记录](docs/engineering/决策记录.md) ｜ [DSH 运行基线](docs/engineering/DSH-运行基线.md) ｜ [开发指令（AGENTS.md）](AGENTS.md)
 - **业务模块现行规范**：[讲题功能与工作流](docs/modules/讲题-功能与工作流规范.md) ｜ [课程方案治理记录](docs/modules/课程方案-治理记录.md) ｜ [选必2学科思想试点](docs/modules/课程方案-选必2学科思想试点.md) ｜ [模拟题润色与快测需求](docs/modules/出题-产品需求.md)
 - **待实施演进方案**：[上传试卷讲题方案](docs/proposals/上传试卷讲题方案.md) ｜ [功能插件与技能归属方案](docs/proposals/功能插件与技能归属方案.md)
 
