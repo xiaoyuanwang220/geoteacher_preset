@@ -296,6 +296,51 @@ _DOWN_ARROW_SVG = (
 )
 
 
+def render_visual_slot_block(blk: dict, theme: Theme) -> str:
+    """Structured geography map/visual card matching _emit_visual_slot in DOCX verbatim."""
+    label = str(blk.get("label") or blk.get("title") or "").strip()
+    map_type = str(blk.get("map_type") or "").strip()
+    raw_must = blk.get("must_show")
+    if isinstance(raw_must, str):
+        must_show = [raw_must.strip()] if raw_must.strip() else []
+    elif isinstance(raw_must, list):
+        must_show = [str(x).strip() for x in raw_must if str(x).strip()]
+    else:
+        must_show = []
+    student_action = str(blk.get("student_action") or "").strip()
+    source_hint = str(blk.get("source_hint") or "").strip()
+    try:
+        h = float(blk.get("height_pt") or 130)
+    except (TypeError, ValueError):
+        h = 130.0
+    h = min(360.0, max(72.0, h))
+
+    head_bits = []
+    if label:
+        head_bits.append(f'<span class="vs-title">{md(label)}</span>')
+    if map_type:
+        head_bits.append(f'<span class="vs-type">{md(map_type)}</span>')
+    head_html = f'<div class="vs-head">{"".join(head_bits)}</div>' if head_bits else ""
+
+    if getattr(theme, "student_doc", False):
+        canvas = f'<div class="vs-canvas" style="min-height:{h:g}pt"></div>'
+        act = (f'<div class="vs-action"><b>读图任务：</b>{md(student_action)}</div>'
+               if student_action else "")
+        return (f'<figure class="visual-slot visual-slot-student" data-visual-slot="1">'
+                f'{head_html}{canvas}{act}</figure>')
+
+    rows = []
+    if must_show:
+        rows.append(f'<div class="vs-row"><b>必含要素：</b>{md("；".join(must_show))}</div>')
+    if student_action:
+        rows.append(f'<div class="vs-row"><b>读图任务：</b>{md(student_action)}</div>')
+    if source_hint:
+        rows.append(f'<div class="vs-row"><b>配图建议：</b>{md(source_hint)}</div>')
+    meta_html = f'<div class="vs-meta">{"".join(rows)}</div>' if rows else ""
+    return (f'<figure class="visual-slot visual-slot-teacher" data-visual-slot="1">'
+            f'{head_html}{meta_html}</figure>')
+
+
 def _render_lesson_map(blk: dict) -> str:
     """Render a 4-column teaching-design overview flowchart (主题情境 → 四维主线 → 课后迁移)."""
     theme_ctx = str(blk.get("theme_context") or "").strip()
@@ -523,6 +568,8 @@ def render_block(blk: dict, theme: Theme) -> str:
         return render_diagram_block(blk, theme)
     if t == "figure":
         return render_figure_block(blk)
+    if t == "visual_slot":
+        return render_visual_slot_block(blk, theme)
     if blk.get("text"):
         return f"<p>{md(blk.get('text'))}</p>"
     if blk.get("items"):
@@ -638,6 +685,10 @@ def _extract_drawer_tags(blocks: list[dict]) -> list[str]:
                 txt = str(b.get("title") or "").strip()
                 m = re.match(r"^(图\s*\d+)", txt)
                 add(m.group(1).replace(" ", "") if m else "数据图")
+            elif bt == "visual_slot":
+                txt = str(b.get("label") or b.get("title") or "").strip()
+                m = re.match(r"^(图\s*\d+)", txt)
+                add(m.group(1).replace(" ", "") if m else "图位卡")
 
     scan(blocks)
     return tags[:5]
@@ -655,6 +706,19 @@ _CHEVRON_SVG = (
     'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
     '<path d="M6 3.5L10.5 8L6 12.5"/></svg>'
 )
+
+
+_TEACHER_NOTE_LABELS = (
+    "为什么这样安排", "设计意图", "教学意图", "板书增量", "板书生成", "教师提示", "教师点拨", "教学说明",
+)
+
+
+def _is_teacher_process_note(blk: dict) -> bool:
+    """Keep teacher pedagogical notes in the primary view instead of folding them into materials."""
+    if _btype(blk) != "labeled":
+        return False
+    lbl = label_text(blk)
+    return any(key in lbl for key in _TEACHER_NOTE_LABELS)
 
 
 def _render_teacher_process_section(h1: str, blocks: list[dict], theme: Theme) -> str:
@@ -700,7 +764,9 @@ def _render_teacher_process_section(h1: str, blocks: list[dict], theme: Theme) -
         materials: list[dict] = []
         for blk in body:
             bt = _btype(blk)
-            if _is_activity_table(blk) or (bt == "callout" and _resolve_callout_kind(blk) == "teacher-note"):
+            if (_is_activity_table(blk)
+                    or _is_teacher_process_note(blk)
+                    or (bt == "callout" and _resolve_callout_kind(blk) == "teacher-note")):
                 primary.append(blk)
             else:
                 materials.append(blk)

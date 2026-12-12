@@ -136,7 +136,7 @@ def add_md(para, text, bold=False, italic=False):
 # ---- table primitives --------------------------------------------------------
 
 def _set_borders(tbl, color="CBD2D8", sides=("top", "bottom", "left", "right",
-                                             "insideH", "insideV")):
+                                             "insideH", "insideV"), val="single"):
     pr = tbl._tbl.tblPr
     borders = pr.find(qn("w:tblBorders"))
     if borders is None:
@@ -144,7 +144,7 @@ def _set_borders(tbl, color="CBD2D8", sides=("top", "bottom", "left", "right",
         pr.append(borders)
     for side in sides:
         el = OxmlElement(f"w:{side}")
-        el.set(qn("w:val"), "single")
+        el.set(qn("w:val"), val)
         el.set(qn("w:sz"), "6")
         el.set(qn("w:color"), color)
         borders.append(el)
@@ -792,6 +792,72 @@ def _emit_figure(doc, blk, theme):
     doc.add_paragraph(style="LC Spacer")
 
 
+def _emit_visual_slot(doc, blk, theme):
+    """Structured geography map/visual slot (dashed box ready for image insertion).
+
+    Student edition renders a clean blank frame + figure title + reading action.
+    Teacher edition renders the full map specification (must-show layers, action, source hint).
+    Text fragments match render_lesson_html.py verbatim.
+    """
+    label = str(blk.get("label") or blk.get("title") or "").strip()
+    map_type = str(blk.get("map_type") or "").strip()
+    raw_must = blk.get("must_show")
+    if isinstance(raw_must, str):
+        must_show = [raw_must.strip()] if raw_must.strip() else []
+    elif isinstance(raw_must, list):
+        must_show = [str(x).strip() for x in raw_must if str(x).strip()]
+    else:
+        must_show = []
+    student_action = str(blk.get("student_action") or "").strip()
+    source_hint = str(blk.get("source_hint") or "").strip()
+    try:
+        h = float(blk.get("height_pt") or 130)
+    except (TypeError, ValueError):
+        h = 130.0
+    h = min(360.0, max(72.0, h))
+
+    tbl = doc.add_table(rows=1, cols=1)
+    tbl.autofit = False
+    _set_borders(tbl, color=theme.safe("border").lstrip("#"), val="dashed")
+    _set_cell_margins(tbl)
+    _cant_split(tbl)
+    cell = tbl.rows[0].cells[0]
+    _shade_cell(cell, fill="F8FBFE")
+
+    hp = cell.paragraphs[0]
+    if label:
+        add_md(hp, label, bold=True)
+    if map_type:
+        if label:
+            hp.add_run("  ")
+        r = hp.add_run(map_type)
+        r.font.color.rgb = _hex_rgb(theme.safe("muted"))
+
+    if getattr(theme, "student_doc", False):
+        tbl.rows[0].height = Pt(h)
+        tbl.rows[0].height_rule = WD_ROW_HEIGHT_RULE.AT_LEAST
+        if student_action:
+            ap = doc.add_paragraph()
+            ap.paragraph_format.space_before = Pt(3)
+            ap.paragraph_format.space_after = Pt(4)
+            add_md(ap, "读图任务：", bold=True)
+            add_md(ap, student_action)
+    else:
+        if must_show:
+            mp = cell.add_paragraph()
+            add_md(mp, "必含要素：", bold=True)
+            add_md(mp, "；".join(must_show))
+        if student_action:
+            ap = cell.add_paragraph()
+            add_md(ap, "读图任务：", bold=True)
+            add_md(ap, student_action)
+        if source_hint:
+            sp = cell.add_paragraph()
+            add_md(sp, "配图建议：", bold=True)
+            add_md(sp, source_hint)
+    doc.add_paragraph(style="LC Spacer")
+
+
 def _emit_lesson_map(doc, blk, theme):
     theme_ctx = str(blk.get("theme_context") or "").strip()
     cols = [str(c) for c in (blk.get("columns") or ["情境脉络", "情境问题链", "教学内容", "核心素养与能力"])[:4]]
@@ -844,6 +910,7 @@ _EMITTERS = {
     "chart": _emit_chart,
     "diagram": _emit_diagram,
     "figure": _emit_figure,
+    "visual_slot": _emit_visual_slot,
 }
 
 

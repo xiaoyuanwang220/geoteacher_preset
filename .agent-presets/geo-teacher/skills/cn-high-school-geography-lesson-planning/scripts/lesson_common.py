@@ -286,6 +286,65 @@ def _facet_text(v) -> str:
                      for b in blocks)
 
 
+def _is_pure_blank_fill_table(blk: dict) -> bool:
+    """Return True when a fill_table has no pre-filled row text (pure student write-in grid)."""
+    rows = blk.get("rows")
+    if rows is None or isinstance(rows, int):
+        return True
+    if not isinstance(rows, list) or not rows:
+        return True
+    for r in rows:
+        if isinstance(r, list):
+            if any(str(c or "").strip() for c in r):
+                return False
+        elif isinstance(r, dict):
+            if any(str(v or "").strip() for v in r.values()):
+                return False
+        elif str(r or "").strip():
+            return False
+    return True
+
+
+def _strip_student_blank_containers(blocks: list[dict]) -> list[dict]:
+    """When expanding a student facet inside a teacher document, drop pure student
+    write-in blanks (workspace / labeled_box / pure-blank fill_table) while keeping
+    every real instruction, diagram, chart, visual_slot, and pre-filled table."""
+    out: list[dict] = []
+    for blk in blocks or []:
+        if not isinstance(blk, dict):
+            continue
+        bt = btype(blk)
+        if bt in ("workspace", "labeled_box"):
+            continue
+        if bt == "fill_table" and _is_pure_blank_fill_table(blk):
+            continue
+        if bt == "group":
+            kept = _strip_student_blank_containers(blk.get("blocks", []))
+            if kept:
+                out.append({**blk, "blocks": kept})
+            continue
+        if bt == "columns":
+            left = _strip_student_blank_containers(blk.get("left", []))
+            right = _strip_student_blank_containers(blk.get("right", []))
+            if left or right:
+                out.append({**blk, "left": left, "right": right})
+            continue
+        out.append(blk)
+    return out
+
+
+def _single_plain_text(blocks: list[dict]) -> str | None:
+    """Extract normalized text only for a single plain-text block (never rich tables/diagrams)."""
+    if len(blocks) != 1 or not isinstance(blocks[0], dict):
+        return None
+    b = blocks[0]
+    bt = btype(b)
+    if bt not in ("paragraph", "labeled", "instructions", "callout"):
+        return None
+    txt = str(b.get("text") or b.get("body") or b.get("content") or "").strip()
+    return re.sub(r"\s+", "", txt) if txt else None
+
+
 def _faceted(val: dict, audience: str) -> list[dict]:
     """Expand a {teacher?, student?, stimulus?} value.
 
@@ -293,10 +352,11 @@ def _faceted(val: dict, audience: str) -> list[dict]:
     and nothing else: teacher script never reaches the worksheet, and a null/absent
     student facet renders nothing (so oral/teacher-led tasks leave no trace).
 
-    Teacher pages: stimulus + teacher facet, with the student facet inserted after
-    "教师活动" as ONE "学生活动" line.
-    Neither facet is a callout: callouts are reserved for the few moments a teacher must not
-    miss, and a page where every task is boxed highlights nothing."""
+    Teacher pages: stimulus + teacher facet, with the student facet (stripped of pure
+    student blank writing containers) inserted after "教师活动" as ONE "学生活动" line.
+    Only omit the student echo when both facets are single plain-text blocks with exact
+    identical text (never strip by substring/containment, which would drop role probes).
+    """
     out: list[dict] = list(_as_blocks(val.get("stimulus")))
     if audience != "teacher":
         out[:0] = _as_blocks(val.get("student"))
@@ -313,14 +373,25 @@ def _faceted(val: dict, audience: str) -> list[dict]:
             teacher_out.append({"type": "instructions", "text": t})
         else:
             teacher_out.extend(t_blocks)
-    s = _facet_text(val.get("student"))
+    raw_student = _strip_student_blank_containers(_as_blocks(val.get("student")))
+    if len(raw_student) == 1 and raw_student[0].get("type") == "group":
+        # Unwrap single-child group left after stripping blank workspaces so it can format cleanly.
+        inner = raw_student[0].get("blocks") or []
+        if len(inner) == 1:
+            raw_student = inner
+    s = _facet_text(raw_student)
     if s:
         student_out = [{"type": "labeled", "label": "学生活动", "text": s}]
     else:
-        student_out = _as_blocks(val.get("student"))
-        if teacher_out and len(student_out) == 1 and student_out[0].get("text"):
+        student_out = raw_student
+        if teacher_out and len(student_out) == 1 and student_out[0].get("text") \
+                and btype(student_out[0]) in ("paragraph", "instructions", "callout"):
             student_out = [{"type": "labeled", "label": "学生活动",
                             "text": student_out[0]["text"]}]
+    t_norm = _single_plain_text(teacher_out)
+    s_norm = _single_plain_text(student_out)
+    if t_norm and s_norm and t_norm == s_norm:
+        student_out = []
     if student_out:
         teacher_out = [b for b in teacher_out if b.get("label") != "学生活动"]
         insert_at = next((i + 1 for i, b in enumerate(teacher_out)

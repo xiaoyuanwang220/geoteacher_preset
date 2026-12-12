@@ -476,6 +476,31 @@ figure.chart svg,figure.diagram svg{display:block;width:100%;height:auto}
   color:#6E6E73;font-size:9pt;
 }
 
+/* --- visual_slot: structured geography map/visual card ------------------ */
+.visual-slot{
+  margin:10pt 0 16pt;padding:12pt 14pt;
+  border:1.5px dashed var(--primary-border,#B4D3C5);border-radius:14px;
+  background:rgba(248,251,254,0.78);
+  page-break-inside:avoid;
+}
+.vs-head{
+  display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;
+  gap:4pt 10pt;margin-bottom:8pt;
+}
+.vs-title{font-weight:700;font-size:9.6pt;color:var(--primary-ink,var(--primary))}
+.vs-type{
+  font-size:8pt;font-weight:600;color:#475467;
+  background:rgba(255,255,255,0.9);border:1px solid rgba(15,23,42,0.1);
+  border-radius:999px;padding:1.5pt 8pt;white-space:nowrap;
+}
+.vs-canvas{
+  border:1px dashed rgba(15,23,42,0.16);border-radius:10px;
+  background:rgba(255,255,255,0.88);margin:6pt 0 8pt;
+}
+.vs-meta{display:flex;flex-direction:column;gap:4.5pt;font-size:9pt;line-height:1.62;color:#3A3A3C}
+.vs-row b,.vs-action b{color:#1D1D1F;font-weight:600}
+.vs-action{font-size:9pt;line-height:1.62;color:#3A3A3C;margin-top:4pt}
+
 /* --- literature / source card & number line ----------------------------- */
 .sourcecard{
   border:1px solid rgba(15,23,42,0.08);
@@ -613,7 +638,7 @@ table.display-large td{font-size:18pt;font-weight:600;text-align:center;padding:
   }
   th{background:#F0F2F0 !important}
   table tbody tr:nth-child(even) td{background:#FAFAFA !important}
-  .co,.sourcecard,.h2.phase,.instr,.card,.cols>div,.chart,.diagram,.figure{
+  .co,.sourcecard,.h2.phase,.instr,.card,.cols>div,.chart,.diagram,.figure,.visual-slot{
     background:#fff !important;box-shadow:none !important;
   }
   .ans{border:none;padding:0;background:#fff !important}

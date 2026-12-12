@@ -80,8 +80,16 @@ _MATERIAL_NUM_RE = re.compile(r"^\s*材料\s*(\d+)\b|^\s*材料\s*(\d+)(?=[\s｜
 _DURATION_RE = re.compile(r"(\d+)\s*分钟")
 _CIRCLED_SUBQ_RE = re.compile(r"[①②③④⑤⑥⑦⑧⑨⑩⑪⑫]")
 _PAREN_SUBQ_RE = re.compile(r"[（(]\s*[1-9]\s*[）)]")
-_PLACEHOLDER_RE = re.compile(r"\b(?:TODO|TBD)\b|[【\[]\s*待(?:补充|填写|完善)\s*[】\]]|占位符")
+_PLACEHOLDER_RE = re.compile(
+    r"\b(?:TODO|TBD)\b|[【\[]\s*待(?:补充|填写|完善)\s*[】\]]|占位符|此处插图|播放相关视频"
+)
+_STUDENT_LEAK_RE = re.compile(
+    r"预期回答(?:边界)?|阶梯提示|纠偏路径|教师怎么带|参考答案|答案要点|一境到底|承重问题|教师活动|设计意图与预期"
+)
 _TASK_HEAD_RE = re.compile(r"^\s*(?:任务|活动|探究|课后任务)\s*\d*")
+_DATA_TOKEN_RE = re.compile(
+    r"\d+(?:\.\d+)?\s*(?:%|％|毫米|mm|千米|公里|km|平方公里|平方千米|万亩|亩|公顷|万元|亿元|万吨|亿吨|℃|万千瓦|亿千瓦时|元/斤|元)"
+)
 
 
 def _get_expand_blocks():
@@ -139,9 +147,27 @@ def _count_figure_blocks(document: dict, shared: dict | None = None) -> int:
     return total
 
 
-def _block_visible_texts(blk: dict) -> list[str]:
+def _block_visible_texts(blk: dict, audience: str = "teacher") -> list[str]:
     """Extract user-visible text strings from a leaf block (excluding URLs)."""
-    texts: list[str] = []
+    kind = str(blk.get("type") or "").strip().lower()
+    if kind == "visual_slot":
+        texts: list[str] = []
+        for key in ("label", "title", "map_type", "student_action"):
+            val = blk.get(key)
+            if isinstance(val, str) and val.strip():
+                texts.append(val)
+        if audience != "student":
+            raw_must = blk.get("must_show")
+            if isinstance(raw_must, str) and raw_must.strip():
+                texts.append(raw_must)
+            elif isinstance(raw_must, list):
+                texts.extend(str(x) for x in raw_must if isinstance(x, str) and x.strip())
+            hint = blk.get("source_hint")
+            if isinstance(hint, str) and hint.strip():
+                texts.append(hint)
+        return texts
+
+    texts = []
     for key in ("text", "title", "label", "name", "caption", "note", "center_label", "axis_label"):
         val = blk.get(key)
         if isinstance(val, str) and val.strip():
@@ -190,12 +216,63 @@ def _extract_declared_minutes(document: dict, shared: dict) -> int | None:
     return None
 
 
+def _validate_block_schema(doc_id: str, blk: dict) -> list[str]:
+    """Deterministic schema checks for complex structured blocks so models get exact
+    errors before rendering instead of reading renderer source or patching HTML."""
+    kind = str(blk.get("type") or "").strip().lower()
+    errs: list[str] = []
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+
+    if kind == "diagram":
+        try:
+            import diagram_geo
+            layout = diagram_geo.compute_layout(blk)
+            if not layout.get("ok"):
+                errs.append(f"{doc_id}: diagram schema error: {layout.get('error', 'invalid diagram')}")
+        except Exception as exc:
+            errs.append(f"{doc_id}: diagram validation error: {exc}")
+    elif kind == "chart":
+        try:
+            import chart_bars
+            layout = chart_bars.compute_layout(blk)
+            if not layout.get("ok"):
+                errs.append(f"{doc_id}: chart schema error: {layout.get('error', 'invalid chart')}")
+        except Exception as exc:
+            errs.append(f"{doc_id}: chart validation error: {exc}")
+    elif kind == "visual_slot":
+        label = str(blk.get("label") or blk.get("title") or "").strip()
+        raw_must = blk.get("must_show")
+        has_must = (isinstance(raw_must, str) and bool(raw_must.strip())) or (
+            isinstance(raw_must, list) and any(str(x).strip() for x in raw_must)
+        )
+        has_action = bool(str(blk.get("student_action") or "").strip())
+        if not label:
+            errs.append(f"{doc_id}: visual_slot missing non-empty 'label'")
+        if not (has_must or has_action):
+            errs.append(
+                f"{doc_id}: visual_slot '{label or '(unnamed)'}' must specify 'must_show' or 'student_action'"
+            )
+    elif kind == "lesson_map":
+        rows = blk.get("rows")
+        if not isinstance(rows, list) or not any(isinstance(r, dict) for r in rows):
+            errs.append(f"{doc_id}: lesson_map must contain a non-empty 'rows' array of objects")
+    return errs
+
+
 def _check_source_contracts(
     source: dict, selected: list[tuple[str, dict]]
 ) -> tuple[list[str], dict]:
     """Run deterministic Hard Fail checks and compute Soft Metrics on source JSON."""
     shared = source.get("shared") if isinstance(source.get("shared"), dict) else {}
     hard_failures: list[str] = []
+
+    for sk, sv in shared.items():
+        if isinstance(sv, dict) and str(sv.get("type") or "").strip().lower() == "faceted":
+            hard_failures.append(
+                f"shared.{sk}: remove '\"type\": \"faceted\"' on student/teacher dual objects"
+            )
 
     metrics: dict = {
         "declared_minutes": None,
@@ -204,12 +281,17 @@ def _check_source_contracts(
         "material_count": 0,
         "task_count": 0,
         "subquestion_count": 0,
+        "visual_count": 0,
         "student_char_count": 0,
         "chars_per_min": None,
         "subquestions_per_10min": None,
+        "teacher_echoed_data": [],
+        "advisories": [],
     }
 
     student_metrics_captured = False
+    student_data_tokens: set[str] = set()
+    teacher_activity_texts: list[str] = []
 
     for doc_id, document in selected:
         audience = str(document.get("audience") or "teacher")
@@ -237,20 +319,34 @@ def _check_source_contracts(
                             f"{doc_id}: unresolved from_shared key '{key}'"
                         )
 
-        # 2. Expanded pass: material ordering, phase minutes, display=large, placeholders, soft metrics
+        # 2. Expanded pass: schema, material ordering, phase minutes, display=large, placeholders, leakage, soft metrics
         material_first_seen: list[int] = []
         phase_minutes: list[int] = []
         doc_tasks = 0
         doc_subqs = 0
         doc_chars = 0
+        doc_visuals = 0
 
         for seq in raw_seqs:
             for blk in _iter_expanded_blocks(seq, shared, audience):
                 kind = str(blk.get("type") or "").strip().lower()
 
-                # Material numbering order (based on first appearance of each 材料N)
+                # Block schema checks (diagram/chart/visual_slot/lesson_map)
+                hard_failures.extend(_validate_block_schema(doc_id, blk))
+
+                # Visual carrier count
+                if kind in {"chart", "diagram", "figure", "image", "visual_slot"}:
+                    doc_visuals += 1
+
+                # Material numbering order (based on first appearance of each 材料N across heading/card/callout)
+                mat_candidates: list[str] = []
                 if kind in {"h3", "heading", "paragraph"}:
-                    txt = str(blk.get("text") or "")
+                    mat_candidates.append(str(blk.get("text") or ""))
+                elif kind == "source_card":
+                    mat_candidates.append(str(blk.get("title") or ""))
+                elif kind == "callout":
+                    mat_candidates.append(str(blk.get("label") or ""))
+                for txt in mat_candidates:
                     m = _MATERIAL_NUM_RE.match(txt)
                     if m:
                         num = int(m.group(1) or m.group(2))
@@ -277,14 +373,33 @@ def _check_source_contracts(
                             f"(rows={len(rows)}, max_cell_chars={max_cell})"
                         )
 
-                # Unfinished template placeholder markers
-                texts = _block_visible_texts(blk)
+                # Unfinished template placeholder markers & student-doc teacher leakage
+                texts = _block_visible_texts(blk, audience=audience)
                 for txt in texts:
                     pm = _PLACEHOLDER_RE.search(txt)
                     if pm:
                         hard_failures.append(
                             f"{doc_id}: unfinished placeholder '{pm.group(0)}' found"
                         )
+                    if audience == "student":
+                        lm = _STUDENT_LEAK_RE.search(txt)
+                        if lm:
+                            hard_failures.append(
+                                f"{doc_id}: student document leaks teacher/internal term '{lm.group(0)}'"
+                            )
+
+                # Collect student data tokens & teacher activity column text for soft overlap advisory
+                if audience == "student" and kind not in {"group", "columns", "instructions"}:
+                    for t_piece in texts:
+                        for dm in _DATA_TOKEN_RE.findall(t_piece):
+                            student_data_tokens.add(re.sub(r"\s+", "", dm))
+                if audience == "teacher" and kind == "table":
+                    headers = [str(h or "") for h in (blk.get("headers") or [])]
+                    tea_col = next((i for i, h in enumerate(headers) if "教师活动" in h), None)
+                    if tea_col is not None:
+                        for row in (blk.get("rows") or []):
+                            if isinstance(row, list) and tea_col < len(row):
+                                teacher_activity_texts.append(str(row[tea_col] or ""))
 
                 # Soft metrics accumulation
                 if kind not in {"group", "columns"}:
@@ -334,6 +449,7 @@ def _check_source_contracts(
             metrics["material_count"] = max(metrics["material_count"], len(material_first_seen))
             metrics["task_count"] = doc_tasks
             metrics["subquestion_count"] = doc_subqs
+            metrics["visual_count"] = doc_visuals
             metrics["student_char_count"] = doc_chars
             if audience == "student":
                 student_metrics_captured = True
@@ -342,6 +458,26 @@ def _check_source_contracts(
     if isinstance(dur, int) and dur > 0:
         metrics["chars_per_min"] = round(metrics["student_char_count"] / dur, 1)
         metrics["subquestions_per_10min"] = round(metrics["subquestion_count"] * 10.0 / dur, 1)
+
+    # Non-blocking soft advisories for self-critique
+    advisories: list[str] = []
+    if isinstance(dur, int) and dur >= 35:
+        if metrics["student_char_count"] > 3000 or metrics["subquestion_count"] > 12:
+            advisories.append(
+                f"student load high (student_chars={metrics['student_char_count']}, "
+                f"subquestions={metrics['subquestion_count']}; 45min comfort target: ~1800-2600 chars, 6-10 subquestions)"
+            )
+    if student_data_tokens and teacher_activity_texts:
+        tea_joined = re.sub(r"\s+", "", " ".join(teacher_activity_texts))
+        echoed = sorted(tok for tok in student_data_tokens if tok in tea_joined)
+        metrics["teacher_echoed_data"] = echoed
+        if len(echoed) >= 4:
+            sample = ", ".join(echoed[:5])
+            advisories.append(
+                f"teacher activity repeats {len(echoed)} material data values ({sample}) — "
+                "keep data in materials/visual_slot and focus teacher talk on questioning & conceptualizing"
+            )
+    metrics["advisories"] = advisories
 
     return hard_failures, metrics
 
@@ -398,6 +534,7 @@ def _format_soft_metrics(metrics: dict) -> str:
         f"soft-metrics: duration={dur_str} phases={metrics['phase_count']} "
         f"phase_sum={metrics['phase_minutes_sum']} materials={metrics['material_count']} "
         f"tasks={metrics['task_count']} subquestions={metrics['subquestion_count']} "
+        f"visuals={metrics.get('visual_count', 0)} "
         f"student_chars={metrics['student_char_count']} chars_per_min={cpm_str} "
         f"subq_per_10min={sp10_str}"
     )
@@ -410,6 +547,8 @@ def main() -> int:
     parser.add_argument("--only", nargs="*", default=None,
                         help="document ids requested from render_documents.py")
     parser.add_argument("--outdir", default=".")
+    parser.add_argument("--precheck", action="store_true",
+                        help="validate lesson.json contracts and schema only (before rendering)")
     parser.add_argument("--metrics-json", default=None,
                         help="optional path to write soft-metrics JSON for Dimension 6 evaluation")
     args = parser.parse_args()
@@ -459,6 +598,17 @@ def main() -> int:
             encoding="utf-8",
         )
 
+    if args.precheck:
+        print(_format_soft_metrics(soft_metrics))
+        for adv in soft_metrics.get("advisories") or []:
+            print("advisory: " + adv)
+        if failures:
+            for failure in failures:
+                print("FAIL " + failure, file=sys.stderr)
+            return 1
+        print("precheck passed")
+        return 0
+
     # Tier 1b: rendered file usability checks
     for doc_id, document in selected:
         expected = _count_figure_blocks(document, shared) if isinstance(shared, dict) else None
@@ -478,6 +628,8 @@ def main() -> int:
                 checked.append(str(path))
 
     print(_format_soft_metrics(soft_metrics))
+    for adv in soft_metrics.get("advisories") or []:
+        print("advisory: " + adv)
 
     if failures:
         for failure in failures:

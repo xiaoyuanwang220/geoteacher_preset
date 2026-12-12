@@ -587,6 +587,245 @@ test('地理示意图 diagram：非法 kind 在 HTML/DOCX 给出可读提示且�
   assert.throws(
     () => py([join(SCRIPTS, 'verify_rendered_outputs.py'), src,
       '--format', 'both', '--outdir', out], { stdio: 'pipe' }),
-    /示意图数据有误|FAIL/,
-    '代码闸门应检出 DOCX 中的示意图错误占位');
+    /示意图数据有误|diagram schema error|FAIL/,
+    '代码闸门应检出示意图错误');
+});
+
+test('专业地理图位卡 visual_slot：教师版出完整要素卡、学生版出留白读图框，且 HTML/DOCX 同源一致', { skip }, t => {
+  const out = tmp(t, 'visual-slot');
+  const src = join(out, 'vslot.json');
+  fs.writeFileSync(src, JSON.stringify({
+    shared: {
+      slot_1: {
+        type: 'visual_slot',
+        label: '图1｜天山中段南北坡垂直自然带谱对照图',
+        map_type: '地形剖面与自然带谱对照图',
+        must_show: ['南北坡山麓基带与海拔标尺', '北坡云杉林带海拔区间', '两坡雪线高度与西风来向'],
+        student_action: '在图上圈出北坡独有的针叶林带并标出雪线高低',
+        source_hint: '可采用人教版选必1图5.6配合天山中段剖面底图',
+      },
+    },
+    documents: [
+      {
+        id: '教师版', audience: 'teacher', title: '图位卡教师测试',
+        sections: [{ heading: '教学过程', blocks: [{ type: 'from_shared', key: 'slot_1' }] }],
+      },
+      {
+        id: '学生版', audience: 'student', title: '图位卡学生测试',
+        sections: [{ heading: '读图任务', blocks: [{ type: 'from_shared', key: 'slot_1' }] }],
+      },
+    ],
+  }, null, 1), 'utf8');
+
+  const preOut = py([join(SCRIPTS, 'verify_rendered_outputs.py'), src, '--precheck'], { stdio: 'pipe' });
+  assert.match(preOut, /precheck passed/);
+  assert.match(preOut, /visuals=1/);
+
+  renderBoth(src, out);
+  const teaHtmlRaw = fs.readFileSync(join(out, '教师版.html'), 'utf8');
+  const stuHtmlRaw = fs.readFileSync(join(out, '学生版.html'), 'utf8');
+  assert.match(teaHtmlRaw, /class="visual-slot visual-slot-teacher"/);
+  assert.match(teaHtmlRaw, /必含要素/);
+  assert.match(teaHtmlRaw, /配图建议/);
+  assert.match(stuHtmlRaw, /class="visual-slot visual-slot-student"/);
+  assert.match(stuHtmlRaw, /读图任务/);
+  assert.doesNotMatch(stuHtmlRaw, /必含要素|配图建议|人教版选必1图5\.6/, '学生版不应泄露教师配图规范与来源建议');
+
+  for (const id of ['教师版', '学生版']) {
+    const html = htmlText(join(out, `${id}.html`));
+    for (const run of docxRuns(join(out, `${id}.docx`))) {
+      for (const piece of fragments(run)) {
+        assert.ok(html.includes(piece), `${id}.docx 文字在 HTML 中缺失：${piece}`);
+      }
+    }
+  }
+
+  const verifyOut = py([join(SCRIPTS, 'verify_rendered_outputs.py'), src,
+    '--format', 'both', '--outdir', out], { stdio: 'pipe' });
+  assert.match(verifyOut, /verified /);
+});
+
+test('代码闸门 --precheck：渲染前一次拦截 Schema 错、学生版泄漏、source_card/callout 材料倒序与敷衍占位', { skip }, t => {
+  const out = tmp(t, 'precheck');
+  const badSrc = join(out, 'bad_pre.json');
+  fs.writeFileSync(badSrc, JSON.stringify({
+    shared: {
+      bad_facet: { type: 'faceted', student: { type: 'paragraph', text: 'x' } },
+    },
+    documents: [{
+      id: '学生测试', audience: 'student', title: '学生测试',
+      sections: [{
+        heading: '材料',
+        blocks: [
+          { type: 'source_card', title: '材料1｜甲地', text: '正常文本，含此处插图占位。' },
+          { type: 'callout', kind: 'special', label: '材料3｜丙地', text: '参考答案：请按一境到底作答。' },
+          { type: 'source_card', title: '材料2｜乙地', text: '倒序材料。' },
+          { type: 'visual_slot', label: '图1｜空图位' },
+          { type: 'chart', categories: ['甲'], series: [{ name: '值', values: [1, 2] }] },
+          { type: 'diagram', kind: 'bad_kind', nodes: ['A', 'B'] },
+        ],
+      }],
+    }],
+  }, null, 1), 'utf8');
+
+  let stderr = '';
+  assert.throws(
+    () => py([join(SCRIPTS, 'verify_rendered_outputs.py'), badSrc, '--precheck'], { stdio: 'pipe' }),
+    (err) => { stderr = String(err.stderr || ''); return true; },
+    '--precheck 应一次性拦截全部契约与 Schema 错误');
+  assert.match(stderr, /faceted/, '应检出 shared 误用 type=faceted');
+  assert.match(stderr, /material numbering out of order \(材料1 -> 材料3 -> 材料2\)/, '应识别 source_card 与 callout 中的材料编号倒序');
+  assert.match(stderr, /unfinished placeholder '此处插图'/, '应拦截敷衍占位此处插图');
+  assert.match(stderr, /student document leaks teacher\/internal term '参考答案'/, '应拦截学生版教师话术泄漏');
+  assert.match(stderr, /visual_slot '图1｜空图位' must specify/, '应拦截空壳 visual_slot');
+  assert.match(stderr, /chart schema error/, '应拦截 chart 数据长度不匹配');
+  assert.match(stderr, /diagram schema error/, '应拦截 diagram 非法 kind');
+});
+
+test('代码闸门软提醒：教师活动复述多组材料数据时给出非阻断 advisory', { skip }, t => {
+  const out = tmp(t, 'advisory');
+  const src = join(out, 'adv.json');
+  fs.writeFileSync(src, JSON.stringify({
+    documents: [
+      {
+        id: '教师版', audience: 'teacher', title: '测试', meta: '高二 · 45分钟',
+        sections: [{
+          heading: '教学过程',
+          blocks: [{
+            type: 'table',
+            headers: ['教师活动', '学生活动', '设计意图'],
+            rows: [['教师复述：人均耕地0.57亩，修路260公里、173公里，村道988.72公里。', '读材料', '引导']],
+          }],
+        }],
+      },
+      {
+        id: '学生版', audience: 'student', title: '测试', meta: '高二 · 45分钟',
+        sections: [{
+          heading: '材料',
+          blocks: [{
+            type: 'paragraph',
+            text: '人均耕地0.57亩，2006年修路260公里、2007年173公里，村道988.72公里。',
+          }],
+        }],
+      },
+    ],
+  }, null, 1), 'utf8');
+  const outTxt = py([join(SCRIPTS, 'verify_rendered_outputs.py'), src, '--precheck'], { stdio: 'pipe' });
+  assert.match(outTxt, /advisory: teacher activity repeats 4 material data values/);
+  assert.match(outTxt, /precheck passed/, '软提醒不应阻断退出码');
+});
+
+test('教师版展开双面块：过滤纯空白作答框，且严禁按包含关系误删短学生指令与长教师追问（HTML/DOCX 同源）', { skip }, t => {
+  const out = tmp(t, 'faceted-clean');
+  const src = join(out, 'faceted.json');
+  fs.writeFileSync(src, JSON.stringify({
+    shared: {
+      q_probe: {
+        student: {
+          type: 'group',
+          blocks: [
+            { type: 'instructions', text: '标出分水岭位置' },
+            { type: 'workspace', height_pt: 90, ruled: true },
+            { type: 'labeled_box', label: '我的草图与说明', height_pt: 80 },
+            { type: 'fill_table', headers: ['要素', '作用'], rows: [['', ''], ['', '']], row_height_pt: 40 },
+          ],
+        },
+        teacher: { type: 'paragraph', text: '请学生标出分水岭位置，再追问判断依据' },
+      },
+      q_exact_dup: {
+        student: { type: 'instructions', text: '读图1，说出坡度变化规律。' },
+        teacher: { type: 'paragraph', text: '读图1，说出坡度变化规律。' },
+      },
+      q_prefilled: {
+        student: {
+          type: 'group',
+          blocks: [
+            { type: 'instructions', text: '补全不同河段沉积特点。' },
+            { type: 'fill_table', headers: ['河段', '沉积特点'], rows: [['河流出山口', ''], ['河流入海口', '']] },
+          ],
+        },
+        teacher: { type: 'paragraph', text: '巡视关注学生对出山口与入海口减速原因的区分。' },
+      },
+    },
+    documents: [
+      {
+        id: '教师版', audience: 'teacher', title: '双面块展开测试',
+        sections: [{
+          heading: '教学过程',
+          blocks: [
+            { type: 'from_shared', key: 'q_probe' },
+            { type: 'from_shared', key: 'q_exact_dup' },
+            { type: 'from_shared', key: 'q_prefilled' },
+          ],
+        }],
+      },
+      {
+        id: '学生版', audience: 'student', title: '双面块学生版',
+        sections: [{
+          heading: '学习任务',
+          blocks: [
+            { type: 'from_shared', key: 'q_probe' },
+            { type: 'from_shared', key: 'q_exact_dup' },
+            { type: 'from_shared', key: 'q_prefilled' },
+          ],
+        }],
+      },
+    ],
+  }, null, 1), 'utf8');
+
+  renderBoth(src, out);
+  const teaHtmlRaw = fs.readFileSync(join(out, '教师版.html'), 'utf8');
+  const stuHtmlRaw = fs.readFileSync(join(out, '学生版.html'), 'utf8');
+
+  assert.doesNotMatch(teaHtmlRaw, /class="ans"/, '教师版不应倒灌学生空白作答横线框');
+  assert.doesNotMatch(teaHtmlRaw, /我的草图与说明/, '教师版不应倒灌学生 labeled_box 留白框');
+  assert.match(teaHtmlRaw, /请学生标出分水岭位置，再追问判断依据/, '教师追问必须保留');
+  assert.match(teaHtmlRaw, /学生活动.*标出分水岭位置/, '包含在教师追问中的短学生指令也必须保留，绝不可按子串误删');
+  assert.equal((teaHtmlRaw.match(/读图1，说出坡度变化规律。/g) || []).length, 1, '完全相同的单段文本不重复回显');
+  assert.match(teaHtmlRaw, /河流出山口/, '带预设项的表格承载题干结构，教师版应保留');
+
+  assert.match(stuHtmlRaw, /class="ans"/, '学生版应正常渲染作答区');
+  assert.match(stuHtmlRaw, /我的草图与说明/, '学生版应正常渲染 labeled_box');
+  assert.doesNotMatch(stuHtmlRaw, /再追问判断依据/, '学生版不得泄露教师追问');
+
+  for (const id of ['教师版', '学生版']) {
+    const html = htmlText(join(out, `${id}.html`));
+    for (const run of docxRuns(join(out, `${id}.docx`))) {
+      for (const piece of fragments(run)) {
+        assert.ok(html.includes(piece), `${id}.docx 文字在 HTML 中缺失：${piece}`);
+      }
+    }
+  }
+});
+
+test('教师版教学过程：为什么这样安排等教学说明保留在主视野，不误藏进配套材料折叠抽屉', { skip }, t => {
+  const out = tmp(t, 'drawer-note');
+  const src = join(out, 'drawer.json');
+  fs.writeFileSync(src, JSON.stringify({
+    documents: [{
+      id: '教学设计', audience: 'teacher', title: '折叠抽屉归类测试',
+      sections: [{
+        heading: '教学过程',
+        blocks: [
+          { type: 'phase_header', name: '环节一　观图识貌', minutes: 10 },
+          { type: 'source_card', title: '材料1｜河谷景观', text: '上游深切峡谷，下游河谷宽浅。' },
+          {
+            type: 'table',
+            headers: ['教师活动', '学生活动', '设计意图与预期'],
+            rows: [['投影河谷图引导对比。', '描述两岸坡度与谷底宽度差异。', '建立空间直觉。']],
+          },
+          { type: 'labeled', label: '为什么这样安排', text: '先借实景建立空间直觉，再过渡到机理推演。' },
+        ],
+      }],
+    }],
+  }, null, 1), 'utf8');
+
+  renderBoth(src, out);
+  const htmlRaw = fs.readFileSync(join(out, '教学设计.html'), 'utf8');
+  const drawerIdx = htmlRaw.indexOf('<details class="phase-drawer">');
+  const noteIdx = htmlRaw.indexOf('为什么这样安排');
+  const matIdx = htmlRaw.indexOf('材料1｜河谷景观');
+  assert.ok(drawerIdx > 0 && noteIdx > 0 && matIdx > 0, '主视野说明与抽屉材料都应成功渲染');
+  assert.ok(noteIdx < drawerIdx, '教师「为什么这样安排」应留在折叠抽屉之前的主视野中');
+  assert.ok(matIdx > drawerIdx, '配套材料应正常收在折叠抽屉中');
 });
