@@ -1,12 +1,11 @@
 // geospark-ai-lesson —— 课程蓝图卡片（浏览器端）
 //
 // 落点：conversation.composer.dock（list / session，宿主已分配空间）。
-// 仅在 agentPreset === 'geo-lesson-planner' 的会话显示；数据来自控制器路由：
-//   GET  /geo/lesson/task?sessionId=...   读取当前任务
-//   POST /geo/lesson/start                 “开始备课”：UI 直接调用控制器（不经默认聊天模型）
-//   POST /geo/lesson/action                confirm / revise / cancel（教师事件，带 requestId 与 expectedRevision）
-//
-// T0 说明：卡片只呈现蓝图与教师动作；不渲染教案、不下载文件（T2 接入）。
+// 产品约束：蓝图由 AI 根据教师对话中的自然语言要求生成，卡片只负责“展示 + 确认/修改”，
+// 不提供任何课题/案例/年级/课时表单，也不要求教师在这里写提示词。
+// 仅在 agentPreset === 'geo-lesson-planner' 的会话显示；数据来源：
+//   GET  /geo/lesson/task?sessionId=...   读取 AI 生成并落盘的任务
+//   POST /geo/lesson/action               confirm / revise / cancel（教师事件，带 requestId 与 expectedRevision）
 window.__ModuleLoader__.load({
   id: 'geospark-ai-lesson',
   factory: (require) => {
@@ -15,12 +14,8 @@ window.__ModuleLoader__.load({
 
     const PRESET_ID = 'geo-lesson-planner';
     const TASK_ENDPOINT = '/geo/lesson/task';
-    const START_ENDPOINT = '/geo/lesson/start';
     const ACTION_ENDPOINT = '/geo/lesson/action';
     const STYLE_ID = 'geo-lesson-card-styles';
-    const GRADES = ['高一', '高二', '高三'];
-    const DURATIONS = ['45分钟', '10分钟'];
-    const FORMATS = [{ value: 'docx', label: 'Word' }, { value: 'html', label: 'HTML' }, { value: 'both', label: 'Word + HTML' }];
 
     const CSS = [
       '.geo-lesson-card{margin:0 0 8px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;',
@@ -39,12 +34,12 @@ window.__ModuleLoader__.load({
       'background:transparent;color:var(--dsw-alias-label-primary);font-size:12px;cursor:pointer}',
       '.geo-lesson-card button.gl-primary{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}',
       '.geo-lesson-card button:hover{background:var(--dsw-alias-bg-layer-2)}',
-      '.geo-lesson-card input,.geo-lesson-card select,.geo-lesson-card textarea{width:100%;box-sizing:border-box;margin-top:4px;',
-      'padding:5px 8px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:transparent;',
-      'color:var(--dsw-alias-label-primary);font-size:12px}',
-      '.geo-lesson-card .gl-field{margin-top:6px}',
+      '.geo-lesson-card textarea{width:100%;box-sizing:border-box;margin-top:6px;padding:5px 8px;border-radius:8px;',
+      'border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-primary);font-size:12px}',
       '.geo-lesson-card .gl-err{color:var(--dsw-alias-danger-primary, #c0392b);margin-top:6px}',
-      '.geo-lesson-card .gl-note{color:var(--dsw-alias-label-secondary);font-size:11px;margin-top:6px}'
+      '.geo-lesson-card .gl-note{color:var(--dsw-alias-label-secondary);font-size:11px;margin-top:6px}',
+      '.geo-lesson-hint{margin:0 0 8px;padding:8px 12px;border:1px dashed var(--dsw-alias-border-l1);border-radius:10px;',
+      'color:var(--dsw-alias-label-secondary);font-size:11.5px}'
     ].join('');
 
     function ensureStyles() {
@@ -95,19 +90,21 @@ window.__ModuleLoader__.load({
       const sessionId = props.sessionId;
       const preset = typeof props.useProjection === 'function' ? props.useProjection('agentPreset') : undefined;
       const [task, setTask] = React.useState(null);
+      const [loaded, setLoaded] = React.useState(false);
       const [error, setError] = React.useState('');
       const [busy, setBusy] = React.useState(false);
-      const [formOpen, setFormOpen] = React.useState(false);
       const [revising, setRevising] = React.useState(false);
       const [feedback, setFeedback] = React.useState('');
-      const [form, setForm] = React.useState({ topic: '', grade: '高一', duration: '45分钟', caseDirection: '', outputFormat: 'docx', scope: '' });
 
       const refresh = React.useCallback(async () => {
         if (!sessionId) return;
         try {
           const response = await fetch(TASK_ENDPOINT + '?sessionId=' + encodeURIComponent(sessionId), { credentials: 'same-origin' });
           const payload = await response.json();
-          if (payload && payload.ok) setTask(payload.data || null);
+          if (payload && payload.ok) {
+            setTask(payload.data || null);
+            setLoaded(true);
+          }
         } catch (err) { /* 网络抖动不打断界面 */ }
       }, [sessionId]);
 
@@ -119,21 +116,6 @@ window.__ModuleLoader__.load({
       }, [preset, sessionId, refresh]);
 
       if (preset !== PRESET_ID) return null;
-
-      async function startLesson() {
-        if (busy) return;
-        setBusy(true);
-        setError('');
-        try {
-          const payload = await postJson(START_ENDPOINT, { sessionId, brief: form });
-          if (payload && payload.ok) {
-            setTask(payload.data || null);
-            setFormOpen(false);
-          }
-        } catch (err) {
-          setError(err.message || '开始备课失败');
-        } finally { setBusy(false); }
-      }
 
       async function act(action, extra) {
         if (busy || !task) return;
@@ -161,38 +143,27 @@ window.__ModuleLoader__.load({
         } finally { setBusy(false); }
       }
 
-      const blueprint = task && task.blueprint;
-      const phase = task ? task.phase : '';
+      // 没有任务时不渲染输入表单：蓝图只能由 AI 在对话中生成。
+      if (!task) {
+        if (!loaded) return null;
+        return h('div', { className: 'geo-lesson-hint' },
+          '直接在下方用一句话说明课题、年级、课时与案例方向，AI 会生成课程蓝图并在这里等待你确认。');
+      }
 
-      const formEls = [
-        h('div', { className: 'gl-field', key: 'topic' },
-          h('div', null, '课题（必填）'),
-          h('input', { value: form.topic, placeholder: '例如：生态脆弱区的综合治理', onChange: (e) => setForm(Object.assign({}, form, { topic: e.target.value })) })),
-        h('div', { className: 'gl-field', key: 'case' },
-          h('div', null, '案例方向（必填：区域 / 主案例 / 取向）'),
-          h('textarea', { rows: 2, value: form.caseDirection, placeholder: '例如：以河西走廊荒漠化治理为主案例，对比两期植被图', onChange: (e) => setForm(Object.assign({}, form, { caseDirection: e.target.value })) })),
-        h('div', { className: 'gl-field', key: 'grade' },
-          h('div', null, '学段年级'),
-          h('select', { value: form.grade, onChange: (e) => setForm(Object.assign({}, form, { grade: e.target.value })) },
-            GRADES.map((g) => h('option', { key: g, value: g }, g)))),
-        h('div', { className: 'gl-field', key: 'duration' },
-          h('div', null, '课时'),
-          h('select', { value: form.duration, onChange: (e) => setForm(Object.assign({}, form, { duration: e.target.value })) },
-            DURATIONS.map((d) => h('option', { key: d, value: d }, d)))),
-        h('div', { className: 'gl-field', key: 'format' },
-          h('div', null, '交付格式'),
-          h('select', { value: form.outputFormat, onChange: (e) => setForm(Object.assign({}, form, { outputFormat: e.target.value })) },
-            FORMATS.map((f) => h('option', { key: f.value, value: f.value }, f.label)))),
-        h('div', { className: 'gl-field', key: 'scope' },
-          h('div', null, '范围与不展开项（可省略）'),
-          h('input', { value: form.scope, onChange: (e) => setForm(Object.assign({}, form, { scope: e.target.value })) }))
-      ];
+      const blueprint = task.blueprint;
+      const phase = task.phase;
+      if (!blueprint) {
+        return h('div', { className: 'geo-lesson-card' },
+          h('div', { className: 'gl-head' }, h('span', { className: 'gl-title' }, '课程方案'), h('span', { className: 'gl-badge' }, PHASE_LABELS[phase] || phase)),
+          h('div', { className: 'gl-meta' }, '任务 ' + task.taskId + ' 尚无可用蓝图，请在对话中说明备课要求。'),
+          error ? h('div', { className: 'gl-err' }, error) : null);
+      }
 
       const head = h('div', { className: 'gl-head' },
-        h('span', { className: 'gl-title' }, blueprint ? '课程蓝图 · 待审议' : '课程方案 · 备课'),
-        task ? h('span', { className: 'gl-badge' }, PHASE_LABELS[phase] || phase) : null);
+        h('span', { className: 'gl-title' }, '课程蓝图 · AI 生成 · 待审议'),
+        h('span', { className: 'gl-badge' }, PHASE_LABELS[phase] || phase));
 
-      const body = blueprint ? [
+      const body = [
         h('div', { className: 'gl-meta', key: 'meta' },
           '课题：' + (task.brief && task.brief.topic) + '｜' + (task.brief && task.brief.grade) + '｜' + (task.brief && task.brief.duration) + '｜蓝图 v' + task.blueprintVersion + '｜revision ' + task.revision),
         h('div', { className: 'gl-meta', key: 'boundary' }, '课时边界：' + blueprint.lessonBoundary.scope + '｜主案例：' + blueprint.mainCase),
@@ -207,33 +178,25 @@ window.__ModuleLoader__.load({
         (blueprint.openQuestions || []).length
           ? h('div', { className: 'gl-row', key: 'open' }, h('div', { className: 'gl-row-title' }, '仍须查证 / 由你决定'), blueprint.openQuestions.map((q, i) => h('div', { key: i }, '· ' + q)))
           : null
-      ] : [
-        h('div', { className: 'gl-meta', key: 'empty' }, '还没有课程任务。可直接开始备课：由课程控制器在隔离构思子会话中生成蓝图，不经过默认聊天模型。'),
-        formOpen ? h('div', { key: 'form' }, formEls) : null
       ];
 
-      const actions = blueprint ? [
-        phase === 'awaiting_confirmation'
-          ? h('div', { className: 'gl-actions', key: 'confirm' },
-            h('button', { className: 'gl-primary', disabled: busy, onClick: () => act('confirm') }, busy ? '提交中…' : '按此蓝图继续'),
-            h('button', { disabled: busy, onClick: () => setRevising(!revising) }, revising ? '收起修改意见' : '修改蓝图'),
-            h('button', { disabled: busy, onClick: () => act('cancel') }, '取消本次任务'))
-          : h('div', { className: 'gl-actions', key: 'state' },
-            h('button', { disabled: busy, onClick: refresh }, '刷新状态')),
+      const actions = phase === 'awaiting_confirmation' ? [
+        h('div', { className: 'gl-actions', key: 'confirm' },
+          h('button', { className: 'gl-primary', disabled: busy, onClick: () => act('confirm') }, busy ? '提交中…' : '按此蓝图继续'),
+          h('button', { disabled: busy, onClick: () => setRevising(!revising) }, revising ? '收起修改意见' : '修改蓝图'),
+          h('button', { disabled: busy, onClick: () => act('cancel') }, '取消本次任务')),
         revising ? h('div', { key: 'revise' },
-          h('textarea', { rows: 3, value: feedback, placeholder: '例如：主案例换成黄土高原淤地坝；第二节压缩到 12 分钟', onChange: (e) => setFeedback(e.target.value) }),
+          h('textarea', { rows: 3, value: feedback, placeholder: '用一句话说明要改什么，例如：主案例换成黄土高原淤地坝，第二节压缩到 12 分钟', onChange: (e) => setFeedback(e.target.value) }),
           h('div', { className: 'gl-actions' },
-            h('button', { className: 'gl-primary', disabled: busy || !feedback.trim(), onClick: () => act('revise', { feedback }) }, busy ? '提交中…' : '提交修改意见并重新构思'))) : null
+            h('button', { className: 'gl-primary', disabled: busy || !feedback.trim(), onClick: () => act('revise', { feedback }) }, busy ? '提交中…' : '提交修改意见并重新生成'))) : null
       ] : [
-        h('div', { className: 'gl-actions', key: 'start' },
-          h('button', { className: 'gl-primary', disabled: busy, onClick: () => setFormOpen(!formOpen) }, formOpen ? '收起' : '开始备课'),
-          formOpen ? h('button', { disabled: busy || !form.topic.trim() || !form.caseDirection.trim(), onClick: startLesson }, busy ? '构思中…' : '生成蓝图') : null)
+        h('div', { className: 'gl-actions', key: 'state' }, h('button', { disabled: busy, onClick: refresh }, '刷新状态'))
       ];
 
       return h('div', { className: 'geo-lesson-card', 'data-geo-lesson-card': 'card' },
         head, body, actions,
         error ? h('div', { className: 'gl-err' }, error) : null,
-        h('div', { className: 'gl-note' }, 'T0 原型：此处仅展示蓝图。未确认前不会生成教案 / 学案 / 逐字稿；确认与修改都会记录任务版本。'));
+        h('div', { className: 'gl-note' }, '蓝图来自 AI 对本次对话要求的理解；确认或修改都会记录任务版本。未确认前不会生成教案 / 学案 / 逐字稿。'));
     }
 
     return {

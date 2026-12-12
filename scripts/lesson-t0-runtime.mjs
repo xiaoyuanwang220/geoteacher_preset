@@ -107,7 +107,7 @@ async function main() {
     body: JSON.stringify({ sessionId: uiSession.sessionId, brief: BRIEF })
   });
   const task = started.body?.data;
-  record('ui-start', started.status === 200 && started.body.ok === true && task?.phase === 'awaiting_confirmation'
+  record('controller-direct-start', started.status === 200 && started.body.ok === true && task?.phase === 'awaiting_confirmation'
     && task?.blueprintVersion === 1 && task?.blueprint?.rows?.length >= 3,
   'HTTP ' + started.status + '；phase=' + task?.phase + '；rows=' + (task?.blueprint?.rows || []).length,
   { taskId: task?.taskId, phase: task?.phase, revision: task?.revision, blueprintVersion: task?.blueprintVersion });
@@ -117,7 +117,7 @@ async function main() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ taskId: task.taskId, sessionId: uiSession.sessionId, requestId: 'ui-stale-' + Date.now(), action: 'confirm', expectedRevision: task.revision - 1, blueprintVersion: task.blueprintVersion })
   });
-  record('ui-stale-revision', stale.status === 409 && stale.body?.code === 'STALE_REVISION', 'HTTP ' + stale.status + '；code=' + stale.body?.code, stale.body?.data);
+  record('controller-direct-stale', stale.status === 409 && stale.body?.code === 'STALE_REVISION', 'HTTP ' + stale.status + '；code=' + stale.body?.code, stale.body?.data);
 
   const requestId = 'ui-confirm-' + Date.now();
   const confirm = await http('/geo/lesson/action', {
@@ -130,7 +130,7 @@ async function main() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ taskId: task.taskId, sessionId: uiSession.sessionId, requestId, action: 'confirm', expectedRevision: task.revision, blueprintVersion: task.blueprintVersion })
   });
-  record('ui-teacher-confirm', confirm.status === 200 && confirm.body?.data?.phase === 'researching'
+  record('controller-direct-confirm', confirm.status === 200 && confirm.body?.data?.phase === 'researching'
     && confirm.body?.data?.approval?.source === 'teacher_ui' && replay.body?.replayed === true,
   'phase=' + confirm.body?.data?.phase + '；approval=' + confirm.body?.data?.approval?.source + '；replay=' + replay.body?.replayed,
   { revision: confirm.body?.data?.revision, approval: confirm.body?.data?.approval });
@@ -160,6 +160,27 @@ async function main() {
   { assistantAfterTool: assistantAfterTool.length });
   record('model-blueprint-card', blueprintText.includes('课程蓝图') && blueprintText.includes('设计意图') && blueprintText.includes('仍须查证') && blueprintText.length > 800,
   '工具结果蓝图文本 ' + blueprintText.length + ' 字符；含设计意图与待查问题', { excerpt: blueprintText.slice(0, 300) });
+
+  // ── 3b. 教师确认 AI 生成的卡片（教师界面主路径） ─────────────
+  const aiTaskRes = await http('/geo/lesson/task?sessionId=' + encodeURIComponent(modelSession.sessionId));
+  const aiTask = aiTaskRes.body?.data;
+  const aiConfirm = await http('/geo/lesson/action', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      taskId: aiTask.taskId,
+      sessionId: modelSession.sessionId,
+      requestId: 'ui-ai-confirm-' + Date.now(),
+      action: 'confirm',
+      expectedRevision: aiTask.revision,
+      blueprintVersion: aiTask.blueprintVersion
+    })
+  });
+  record('teacher-confirm-ai-card', aiTaskRes.status === 200 && !!aiTask?.blueprint && aiConfirm.status === 200
+    && aiConfirm.body?.data?.phase === 'researching' && aiConfirm.body?.data?.approval?.source === 'teacher_ui',
+  'AI 生成卡片 task=' + (aiTask?.taskId || '?') + '；确认后 phase=' + aiConfirm.body?.data?.phase
+    + '；approval=' + aiConfirm.body?.data?.approval?.source,
+  { taskId: aiTask?.taskId, revision: aiTask?.revision, blueprintVersion: aiTask?.blueprintVersion });
 
   // ── 4. 构思隔离（真实子会话 request/header） ────────────────
   const catalog = events.find((event) => event.type === 'subagent/catalog' && event.data?.childId);

@@ -16,6 +16,7 @@ T1 接入本地依据与教师确认持久化，T2 接入取证与渲染交付�
 | `geo-lesson-planner` | 教师会话：`geo_lesson_draft` / `geo_lesson_task` 工具 + `/geo/lesson/*` 工作台路由 + 本地读取与技能目录；**不**装配 web / subagent / present |
 | `geo-lesson-drafter-internal` | 内部构思会话：唯一插件行 `plugins/lesson-drafter-isolation`（persona + restrict/guard + 晚注册复查），零工具 |
 | `geospark-ai-lesson`（包根） | 让 `dsh-client-modules` 按 Loader entry 名发现本包的 `dsh.client`，把蓝图卡片送入浏览器启动图 |
+| 蓝图卡片 `client.js` | 只在 `geo-lesson-planner` 会话显示 **AI 根据对话要求生成**的蓝图，提供确认/修改/取消；不提供课题/案例/年级/课时表单或提示词输入 |
 
 ## 工具与路由
 
@@ -25,7 +26,7 @@ T1 接入本地依据与教师确认持久化，T2 接入取证与渲染交付�
 | `geo_lesson_task`（模型工具） | 只读当前会话课程任务（阶段 / 蓝图版本 / 确认状态） |
 | `GET /geo/lesson/health` | 控制器与构思预设可用性、任务根、任务数 |
 | `GET /geo/lesson/task?sessionId=…`（或 `taskId`） | 工作台卡片数据源 |
-| `POST /geo/lesson/start` | “开始备课”：UI 直接调用控制器，不经默认聊天模型 |
+| `POST /geo/lesson/start` | 控制器直调入口（程序化/回归测试用途，**不作为教师界面**；教师在对话中提出要求即可） |
 | `POST /geo/lesson/action` | 教师事件：confirm / revise / cancel / resume，带 `requestId` 与 `expectedRevision`；过期返回 HTTP 409 |
 
 ## 任务落盘

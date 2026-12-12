@@ -598,11 +598,15 @@ async function checkLessonT0() {
     const clientSrc = readFileSync(clientFile, 'utf8');
     const idOk = clientSrc.includes("id: 'geospark-ai-lesson'");
     const slotOk = clientSrc.includes('conversation.composer.dock');
-    const routesOk = ['/geo/lesson/task', '/geo/lesson/start', '/geo/lesson/action'].every((path) => clientSrc.includes(path));
+    const routesOk = ['/geo/lesson/task', '/geo/lesson/action'].every((path) => clientSrc.includes(path));
     const gateOk = clientSrc.includes("PRESET_ID = 'geo-lesson-planner'") && clientSrc.includes('awaiting_confirmation');
-    add('lesson-ui-card', '工作台课程卡片（槽位注册 / 读任务 / 开始备课 / 教师动作）',
-      syntaxOk && idOk && slotOk && routesOk && gateOk,
-      syntaxOk && idOk && slotOk && routesOk && gateOk ? 'composer.dock 卡片；三条路由齐全；仅在 geo-lesson-planner 会话显示' : `syntax=${syntaxOk}, id=${idOk}, slot=${slotOk}, routes=${routesOk}, gate=${gateOk}`);
+    // 产品约束：蓝图由 AI 生成，卡片不得提供填表或提示词输入。
+    const noManualForm = !clientSrc.includes('/geo/lesson/start') && !clientSrc.includes('案例方向（必填');
+    add('lesson-ui-card', '工作台课程卡片（AI 生成蓝图 + 确认/修改，无填表入口）',
+      syntaxOk && idOk && slotOk && routesOk && gateOk && noManualForm,
+      syntaxOk && idOk && slotOk && routesOk && gateOk && noManualForm
+        ? 'composer.dock 卡片；读任务 + 教师动作；无 start 表单；仅在 geo-lesson-planner 会话显示'
+        : `syntax=${syntaxOk}, id=${idOk}, slot=${slotOk}, routes=${routesOk}, gate=${gateOk}, noForm=${noManualForm}`);
   } else {
     add('lesson-ui-card', '工作台课程卡片', false, 'client.js 不存在');
   }
