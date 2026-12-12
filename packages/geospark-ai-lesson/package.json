@@ -1,0 +1,54 @@
+{
+  "name": "geospark-ai-lesson",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "GeoSparkAI 课程方案业务 Bundle（T0 原型：课程控制器 + 隔离构思子预设 + 工作台蓝图卡片）",
+  "keywords": [
+    "geospark-ai",
+    "dsh",
+    "deepseek-harness",
+    "agent-preset",
+    "geography",
+    "lesson-planning"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xiaoyuanwang220/geoteacher_preset.git",
+    "directory": "packages/geospark-ai-lesson"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./client": "./client.js",
+    "./plugins/lesson-controller": "./plugins/lesson-controller/index.js",
+    "./plugins/lesson-drafter-isolation": "./plugins/lesson-drafter-isolation/index.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  },
+  "files": [
+    "README.md",
+    "cordis.patch.yml",
+    "index.js",
+    "client.js",
+    "plugins/lesson-controller/",
+    "plugins/lesson-drafter-isolation/",
+    "plugins/lesson-task-store.js"
+  ],
+  "peerDependencies": {
+    "geospark-ai-preset": "^0.1.0"
+  },
+  "license": "MIT"
+}

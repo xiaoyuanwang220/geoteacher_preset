@@ -64,6 +64,8 @@
 | **成品交付工具 `present`** | `0.2.2` 标准预设挂载 `@deepseek-ai/dsh-tool-present`，供模型将落盘文件（HTML/DOCX 等）声明为会话交付物 | `geo-teacher` 预设同步挂载 `present` 行，避免模型在交付课程方案三件套或导出报告时触发 `UNKNOWN_TOOL` |
 | **联网搜索提供方自动路由** | `0.2.2-rc.4` 起底座不再硬编码 `web.searchProvider: deepseek-search-api`：`deepseek-official`/`deepseek-account` 路由默认走官方旧版 Messages 搜索端点，其余自定义路由（如 `llm-pi-ai` 第三方网关）默认走 `deepseek-search-api` | 使用 `llm-pi-ai` 自定义 provider 时维持默认行为；若将官方 `deepseek` provider 重定向至第三方网关，需在 profile 显式配置搜索提供方，防止把网关密钥发往官方端点 |
 | **模型拒答错误码独立** | `0.2.2-rc.3` 起 DeepSeek `stop_reason: "refusal"` 独立映射为错误码 `CONTENT_REFUSED`（不再混入 `MALFORMED_RESPONSE`） | 隔离解题或工具异常处理排查 `SOLVER_RUN_FAILED` 时，可通过诊断信息区分模型拒答与响应格式损坏 |
+| **工具结果可硬停本回合** | `ToolRunContext.concludeTurn()` 让一次成功工具结果携带 `concludesTurn: true`：本批次提交后 agent loop 直接关闭当前回合，不再请求下一模型步（文档：`dsh-agent` 的 `agent/turn-stopping` 注释与 `dsh-tools` contracts） | 课程控制器在蓝图落盘成功后调用它，阻止父模型在等待阶段继续输出整课；只应在真实完成不可逆动作且要求教师介入时使用 |
+| **客户端插件发现按 Loader entry 包名** | `dsh-client-modules` 按已启用 Loader entry 的包名读取该包 `package.json` 的 `dsh.client`；只有 `cordis.patch.yml` 里出现 `name: '<包名>'` 的包根行，`<包>/client.js` 才会进入浏览器启动图 | 新 bundle 必须同时声明包根 Loader 行（例：课程包 `geospark-ai-lesson`），否则宿主侧插件已生效但卡片/UI 不会加载 |
 | **工具输出无损 JSON** | DSH 工具边界要求返回值满足 lossless JSON（含 `undefined` 键、`NaN`、`Infinity` 会抛 `INVALID_TOOL_OUTPUT`） | 复杂工具返回前须做无损规整（如 `toLosslessJson`），测试需覆盖真实 `execute()` 出口 |
 | **技能目录与裁剪阈值** | 技能 `description` 默认在 500 字符处静默截断，且含 `: `（冒号加空格）未加引号会触发 YAML 解析失败被静默剔除；`tool-result-pruner` 阈值为 8192 Unicode 码点 | `geo-verify.mjs` 对两个技能根强制检查 `description ≤ 500`、YAML 冒号陷阱及正文 `≤ 8192` 码点 |
 

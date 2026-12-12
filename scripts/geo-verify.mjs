@@ -31,6 +31,11 @@ const PATCH_FILE = join(PRESET_SRC, 'cordis.patch.yml');
 const PKG_FILE = join(PRESET_SRC, 'package.json');
 const SKILLS_DIR = join(PRESET_SRC, 'skills');
 const PRESET_PKG_NAME = 'geospark-ai-preset';
+// 课程方案业务包（T0 起与旧预设并存；T4 才迁移资源与发布声明）
+const LESSON_SRC = join(PROJECT_ROOT, 'packages', 'geospark-ai-lesson');
+const LESSON_PATCH_FILE = join(LESSON_SRC, 'cordis.patch.yml');
+const LESSON_PKG_FILE = join(LESSON_SRC, 'package.json');
+const LESSON_PKG_NAME = 'geospark-ai-lesson';
 const DSH_HOME = process.env.DSH_HOME || join(process.env.USERPROFILE || process.env.HOME || '', '.dsh');
 // DSH Desktop ≥ 0.2.1 采用系统动态端口，运行时探测由环境变量 DSH_WEB_URL 提供。
 const DSH_WEB = (process.env.DSH_WEB_URL || '').trim().replace(/\/+$/, '');
@@ -90,6 +95,14 @@ function globPattern(base, pattern) {
 
 function readJson(path) {
   try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; }
+}
+
+/** 预设包与课程方案包的插件入口（语法/导入/apply 冒烟共用）。 */
+function pluginEntryFiles() {
+  return [
+    ...globPattern(join(PRESET_SRC, 'plugins'), 'index.js'),
+    ...globPattern(join(LESSON_SRC, 'plugins'), 'index.js')
+  ];
 }
 
 // ── cordis.patch.yml 结构扫描（兼容解析，不求值 !!js） ───────
@@ -221,7 +234,7 @@ function addWarn(id, name, detail) {
 
 // ── 1. 插件语法 ─────────────────────────────────────────────
 async function checkSyntax() {
-  const files = globPattern(join(PRESET_SRC, 'plugins'), 'index.js');
+  const files = pluginEntryFiles();
   if (files.length === 0) { add('syntax', '插件语法', false, '未发现任何 plugins/*/index.js'); return; }
   let allOk = true;
   for (const f of files) {
@@ -237,7 +250,7 @@ async function checkSyntax() {
 
 // ── 2. 插件 ESM 导入 ────────────────────────────────────────
 async function checkImport() {
-  const files = globPattern(join(PRESET_SRC, 'plugins'), 'index.js');
+  const files = pluginEntryFiles();
   let allOk = true;
   for (const f of files) {
     try {
@@ -252,7 +265,7 @@ async function checkImport() {
 
 // ── 3. 插件 apply 冒烟 ─────────────────────────────────────
 async function checkApply() {
-  const files = globPattern(join(PRESET_SRC, 'plugins'), 'index.js');
+  const files = pluginEntryFiles();
   const registered = [];
   const provided = [];
   const ctx = {
@@ -433,6 +446,168 @@ async function checkQuestionPackage() {
   }
 }
 
+// ── 12b. 课程方案 T0：真实交互入口（控制器 / 隔离构思 / 工作台卡片 / 落盘契约） ──
+async function checkLessonT0() {
+  if (!existsSync(LESSON_PKG_FILE)) {
+    add('lesson-package', '课程方案包 geospark-ai-lesson', false, 'packages/geospark-ai-lesson/package.json 不存在');
+    return;
+  }
+  const pkg = readJson(LESSON_PKG_FILE);
+  if (!pkg) {
+    add('lesson-package', '课程方案包 package.json', false, 'package.json 不是合法 JSON');
+    return;
+  }
+  const patchRel = pkg.dsh && pkg.dsh.bundle && pkg.dsh.bundle.patch;
+  const client = pkg.dsh && pkg.dsh.client;
+  const exportsMap = pkg.exports && typeof pkg.exports === 'object' ? pkg.exports : {};
+  const rootExport = exportsMap['.'] === './index.js' && existsSync(join(LESSON_SRC, 'index.js'));
+  add('lesson-package', '课程方案包清单（bundle patch + client + 包根入口 + exports）',
+    typeof patchRel === 'string' && existsSync(join(LESSON_SRC, patchRel))
+      && !!client && client.platform === 'web' && exportsMap['./client'] === './client.js'
+      && exportsMap['./package.json'] === './package.json' && rootExport
+      && (pkg.files || []).includes('client.js'),
+    `${pkg.name || '(无 name)'} v${pkg.version || '?'}；patch=${patchRel || '缺失'}；client=${client ? client.platform : '缺失'}；包根入口=${rootExport}`);
+
+  // cordis.patch.yml：两个预设声明 + 构思预设为唯一隔离插件行
+  let patchText = '';
+  if (existsSync(LESSON_PATCH_FILE)) patchText = readFileSync(LESSON_PATCH_FILE, 'utf8');
+  const view = patchText ? parsePatchStructure(patchText) : null;
+  let decOk = !!(view && view.declaration && view.declaration.configId === 'geo-lesson-planner' && view.declaration.pluginCount > 0
+    && /id:\s*geo-lesson-drafter-internal\b/.test(patchText));
+  add('lesson-patch', '课程预设声明（geo-lesson-planner + geo-lesson-drafter-internal）', decOk,
+    decOk ? '两个预设均声明；构思预设 order 999（内部使用）' : '缺少作业预设声明或构思子预设声明');
+
+  // 引用每个本包子路径都必须在 exports 中且目标存在
+  let wiringOk = true;
+  const refs = [];
+  for (const row of (view && view.pluginRows) || []) {
+    if (!row.name || !row.name.startsWith(LESSON_PKG_NAME + '/')) continue;
+    const sub = './' + row.name.slice(LESSON_PKG_NAME.length + 1);
+    const target = exportsMap[sub];
+    refs.push(sub);
+    if (!target || !existsSync(join(LESSON_SRC, target))) {
+      wiringOk = false;
+      add('lesson-exports', '导出缺失: ' + sub, false, 'patch 行 ' + row.id + ' 引用 ' + row.name + '，exports=' + String(target));
+    }
+  }
+  add('lesson-exports', '课程包导出覆盖 patch 引用', wiringOk && refs.length >= 2,
+    wiringOk ? refs.length + ' 个子路径均有导出且目标存在' : '存在缺失导出或引用数不足');
+
+  // 客户端卡片发现条件：patch 必须有一行以包根名激活本包，否则 dsh-client-modules 看不到 dsh.client。
+  const rootRow = (view && view.pluginRows || []).some((row) => row.name === LESSON_PKG_NAME);
+  add('lesson-client-discovery', '包根 Loader 行存在（dsh-client-modules 可发现 dsh.client）', rootRow,
+    rootRow ? 'patch 行 name=' + LESSON_PKG_NAME + '；client.js 进入浏览器启动图' : 'patch 缺少 name=' + LESSON_PKG_NAME + ' 的包根行，客户端卡片不会被发现');
+
+  // 构思预设能力边界：按行切出构思预设块（到文件尾或下一个同级 preset 声明），要求只有隔离插件行。
+  const drafterAt = patchText.indexOf('id: preset-geo-lesson-drafter-internal');
+  const tail = drafterAt >= 0 ? patchText.slice(drafterAt) : '';
+  const nextPresetAt = tail.slice(1).search(/\n\s{4}- id: preset-/);
+  const drafterBlock = nextPresetAt >= 0 ? tail.slice(1, nextPresetAt + 1) : tail;
+  const drafterRowIds = [...drafterBlock.matchAll(/^\s*- id:\s*([A-Za-z0-9._-]+)\s*$/gm)].map((match) => match[1]);
+  const drafterNames = [...drafterBlock.matchAll(/^\s*name:\s*['"]?([^'"\r\n]+?)['"]?\s*$/gm)].map((match) => match[1].trim());
+  const forbiddenNames = ['@deepseek-ai/dsh-tool-bash', '@deepseek-ai/dsh-tool-pwsh', '@deepseek-ai/dsh-tool-web', '@deepseek-ai/dsh-tool-fs', '@deepseek-ai/dsh-tool-fs-search', '@deepseek-ai/dsh-tool-subagent', '@deepseek-ai/dsh-tool-present', '@deepseek-ai/dsh-plugin-manager'];
+  const leakedNames = forbiddenNames.filter((name) => drafterNames.includes(name));
+  const singleRow = drafterAt >= 0 && drafterRowIds.length === 1 && drafterNames.includes(LESSON_PKG_NAME + '/plugins/lesson-drafter-isolation');
+  add('lesson-drafter-boundary', '构思子预设只装配隔离插件（无 shell/网络/委派/交付/文件写）', singleRow && leakedNames.length === 0,
+    singleRow && leakedNames.length === 0
+      ? '唯一插件行 lesson-drafter-isolation；声明体 ' + drafterBlock.length + ' 字节'
+      : '插件行=' + drafterRowIds.join(',') + '；违禁行=' + (leakedNames.join(',') || '无'));
+
+  // 控制器源码契约
+  const controllerFile = join(LESSON_SRC, 'plugins', 'lesson-controller', 'index.js');
+  const storeFile = join(LESSON_SRC, 'plugins', 'lesson-task-store.js');
+  const controllerSrc = existsSync(controllerFile) ? readFileSync(controllerFile, 'utf8') : '';
+  const storeSrc = existsSync(storeFile) ? readFileSync(storeFile, 'utf8') : '';
+  const tokens = [
+    ['delivery: \'caller\'', 'caller 交付'],
+    ['agentPreset', '显式 agentPreset'],
+    ['concludeTurn', '硬停本回合'],
+    ['startActivation', 'subagents 启动'],
+    ['toLosslessJson', '无损 JSON'],
+    ['LESSON_DRAFTER_UNAVAILABLE', '不回落主会话构思'],
+    ['requestId', '请求幂等'],
+    ['expectedRevision', '条件更新'],
+    ['/geo/lesson/start', 'UI 直接调用控制器'],
+    ['/geo/lesson/action', '教师动作路由']
+  ];
+  const missing = tokens.filter(([token]) => !controllerSrc.includes(token)).map(([, label]) => label);
+  add('lesson-controller-contract', '课程控制器契约（caller 交付 / 硬停 / 无损 JSON / 幂等与条件更新）', missing.length === 0,
+    missing.length === 0 ? tokens.map(([, label]) => label).join(' / ') : '缺失: ' + missing.join(', '));
+
+  const storeTokens = ['lesson-tasks', 'writeFileAtomic', 'renameSync', 'STALE_REVISION', 'REQUEST_CONFLICT', 'scanTaskIds', 'validateBlueprint'];
+  const storeMissing = storeTokens.filter((token) => !storeSrc.includes(token));
+  add('lesson-task-store', '任务落盘契约（<DSH_HOME>/geo-teacher/lesson-tasks、原子写、版本冲突）', storeMissing.length === 0,
+    storeMissing.length === 0 ? '固定任务根 + 临时文件原子替换 + STALE_REVISION/REQUEST_CONFLICT' : '缺: ' + storeMissing.join(', '));
+
+  // 行为断言：导入真实实现（非 mock 推断）
+  let storeMod = null;
+  try { storeMod = await import(pathToFileURL(storeFile).href); } catch (e) { /* checkImport 已覆盖 */ }
+  if (storeMod) {
+    const seed = storeMod.buildBlueprintSeed({
+      topic: '生态脆弱区的综合治理', caseDirection: '河西走廊荒漠化治理', grade: '高二', duration: '45分钟', outputFormat: 'docx'
+    });
+    const seeded = {
+      ...seed,
+      rows: seed.rows.map((row) => ({ ...row, designIntent: '设计意图：以证据差异驱动学生自主推出机理。' })),
+      openQuestions: ['两期图件的年份与分类口径是否一致？']
+    };
+    const ok = storeMod.validateBlueprint(seeded).ok;
+    const missingCell = JSON.parse(JSON.stringify(seeded));
+    delete missingCell.rows[0].competencies;
+    const rejected = storeMod.validateBlueprint(missingCell).ok === false;
+    add('lesson-blueprint-validation', '结构化蓝图校验（固定骨架通过 / 缺列拒绝）', ok && rejected,
+      '种子五列 + 设计意图通过；删除 competencies 被拒绝');
+  }
+
+  // 构思 persona 与工具锁导入自检
+  const isolationFile = join(LESSON_SRC, 'plugins', 'lesson-drafter-isolation', 'index.js');
+  let isoMod = null;
+  try { isoMod = await import(pathToFileURL(isolationFile).href); } catch (e) { /* syntax 已覆盖 */ }
+  if (isoMod && typeof isoMod.readDrafterPersona === 'function') {
+    const persona = isoMod.readDrafterPersona();
+    const personaOk = persona.source === 'file' && [...String(persona.text || '')].length >= 300 && !/\{\{[^}]*\}\}/.test(String(persona.text || ''));
+    const isolationSrc = readFileSync(isolationFile, 'utf8');
+    const lockTokens = ['tools.restrict', 'tools.guard', '延时复查', 'persona.md', 'deployment:persona-prefix'];
+    const lockMissing = lockTokens.filter((token) => !isolationSrc.includes(token));
+    add('lesson-drafter-lock', '构思隔离（persona 单一来源 + restrict/guard + 晚注册复查）',
+      personaOk && lockMissing.length === 0,
+      personaOk && lockMissing.length === 0 ? 'persona.md 单一来源；restrict + guard + 4s/15s 延时复查' : 'personaOk=' + personaOk + '；缺: ' + lockMissing.join(', '));
+    // 用真实实现验证晚注册工具与执行期拒绝
+    const fakeSchemas = [{ name: 'shell' }, { name: 'web_fetch' }, { name: 'present' }];
+    const restrictions = [];
+    const guards = [];
+    const fakeTools = {
+      schemas: () => fakeSchemas,
+      restrict(spec) { restrictions.push(spec); return () => {}; },
+      guard(fn) { guards.push(fn); return () => {}; }
+    };
+    const lock = isoMod.createToolLock({ tools: fakeTools, ctx: { effect: (cb) => cb() } });
+    fakeSchemas.push({ name: 'late_search_tool' });
+    lock.denyVisibleTools('延时复查');
+    const lateHidden = (restrictions[restrictions.length - 1] || { deny: [] }).deny.includes('late_search_tool');
+    const denied = guards.length > 0 && /不开放工具/.test(String(guards[0]({ name: 'late_search_tool' })));
+    add('lesson-drafter-lock-behavior', '隔离行为（晚注册工具被补 deny / guard 执行期拒绝）', lateHidden && denied,
+      lateHidden && denied ? 'late_search_tool 被补 deny；guard 返回拒绝原因' : 'lateHidden=' + lateHidden + ', denied=' + denied);
+  }
+
+  // 工作台卡片客户端契约
+  const clientFile = join(LESSON_SRC, 'client.js');
+  if (existsSync(clientFile)) {
+    let syntaxOk = true;
+    try { execFileSync(process.execPath, ['--check', clientFile], { stdio: 'ignore', timeout: 15000 }); } catch { syntaxOk = false; }
+    const clientSrc = readFileSync(clientFile, 'utf8');
+    const idOk = clientSrc.includes("id: 'geospark-ai-lesson'");
+    const slotOk = clientSrc.includes('conversation.composer.dock');
+    const routesOk = ['/geo/lesson/task', '/geo/lesson/start', '/geo/lesson/action'].every((path) => clientSrc.includes(path));
+    const gateOk = clientSrc.includes("PRESET_ID = 'geo-lesson-planner'") && clientSrc.includes('awaiting_confirmation');
+    add('lesson-ui-card', '工作台课程卡片（槽位注册 / 读任务 / 开始备课 / 教师动作）',
+      syntaxOk && idOk && slotOk && routesOk && gateOk,
+      syntaxOk && idOk && slotOk && routesOk && gateOk ? 'composer.dock 卡片；三条路由齐全；仅在 geo-lesson-planner 会话显示' : `syntax=${syntaxOk}, id=${idOk}, slot=${slotOk}, routes=${routesOk}, gate=${gateOk}`);
+  } else {
+    add('lesson-ui-card', '工作台课程卡片', false, 'client.js 不存在');
+  }
+}
+
 // ── 5. cordis.patch.yml 结构（声明行形态） ───────────────────
 function checkPatch(view) {
   if (!existsSync(PATCH_FILE)) { add('patch', 'cordis.patch.yml', false, 'cordis.patch.yml 不存在'); return; }
@@ -496,7 +671,7 @@ function checkIsolate(view) {
 
 // ── 7. 路由静态扫描 ─────────────────────────────────────────
 function checkRoutes() {
-  const files = globPattern(join(PRESET_SRC, 'plugins'), 'index.js');
+  const files = pluginEntryFiles();
   const routes = [];
   for (const f of files) {
     const src = readFileSync(f, 'utf8');
@@ -1301,6 +1476,7 @@ if (flags.source) {
   checkDocs();
   await checkPipelineDiscipline();
   await checkQuestionPackage();
+  await checkLessonT0();
   checkDeployment();
   checkBackups();
   console.log();
