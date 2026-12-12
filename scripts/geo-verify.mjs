@@ -528,7 +528,8 @@ async function checkLessonT0() {
     ['requestId', '请求幂等'],
     ['expectedRevision', '条件更新'],
     ['/geo/lesson/start', 'UI 直接调用控制器'],
-    ['/geo/lesson/action', '教师动作路由']
+    ['/geo/lesson/action', '教师动作路由'],
+    ['sourceTurn', '回合定位']
   ];
   const missing = tokens.filter(([token]) => !controllerSrc.includes(token)).map(([, label]) => label);
   add('lesson-controller-contract', '课程控制器契约（caller 交付 / 硬停 / 无损 JSON / 幂等与条件更新）', missing.length === 0,
@@ -597,15 +598,15 @@ async function checkLessonT0() {
     try { execFileSync(process.execPath, ['--check', clientFile], { stdio: 'ignore', timeout: 15000 }); } catch { syntaxOk = false; }
     const clientSrc = readFileSync(clientFile, 'utf8');
     const idOk = clientSrc.includes("id: 'geospark-ai-lesson'");
-    const slotOk = clientSrc.includes('conversation.composer.dock');
+    const slotOk = clientSrc.includes('conversation.chat.turnTail') && !clientSrc.includes('conversation.composer.dock');
     const routesOk = ['/geo/lesson/task', '/geo/lesson/action'].every((path) => clientSrc.includes(path));
-    const gateOk = clientSrc.includes("PRESET_ID = 'geo-lesson-planner'") && clientSrc.includes('awaiting_confirmation');
+    const gateOk = clientSrc.includes("geo-lesson-planner") && clientSrc.includes('awaiting_confirmation') && clientSrc.includes('sourceTurn');
     // 产品约束：蓝图由 AI 生成，卡片不得提供填表或提示词输入。
     const noManualForm = !clientSrc.includes('/geo/lesson/start') && !clientSrc.includes('案例方向（必填');
     add('lesson-ui-card', '工作台课程卡片（AI 生成蓝图 + 确认/修改，无填表入口）',
       syntaxOk && idOk && slotOk && routesOk && gateOk && noManualForm,
       syntaxOk && idOk && slotOk && routesOk && gateOk && noManualForm
-        ? 'composer.dock 卡片；读任务 + 教师动作；无 start 表单；仅在 geo-lesson-planner 会话显示'
+        ? 'turnTail 内联卡片（AI 回复下方）；读任务 + 教师动作；无 start 表单；按 sourceTurn + 预设过滤'
         : `syntax=${syntaxOk}, id=${idOk}, slot=${slotOk}, routes=${routesOk}, gate=${gateOk}, noForm=${noManualForm}`);
   } else {
     add('lesson-ui-card', '工作台课程卡片', false, 'client.js 不存在');

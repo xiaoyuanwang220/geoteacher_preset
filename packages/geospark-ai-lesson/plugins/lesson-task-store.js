@@ -133,7 +133,8 @@ export function normalizeBrief(raw) {
   };
   const issues = [];
   if (brief.topic.length < 2) issues.push('topic 至少 2 个字符');
-  if (!brief.caseDirection) issues.push('caseDirection 不能为空（T0 要求教师已明确案例方向）');
+  // caseDirection 可省略：教师没有思路或要求“深化课本情境”时，按教材本节主线生成，
+  // 由卡片把“教材版本/章节/主案例待确认”列为开放问题，绝不强迫教师先选案例。
   if (!GRADES.includes(brief.grade)) issues.push('grade 必须为 ' + GRADES.join(' / '));
   if (!DURATIONS.includes(brief.duration)) issues.push('duration 必须为 ' + DURATIONS.join(' / '));
   if (!OUTPUT_FORMATS.includes(brief.outputFormat)) issues.push('outputFormat 必须为 ' + OUTPUT_FORMATS.join(' / '));
@@ -184,8 +185,8 @@ export function buildBlueprintSeed(brief) {
   return {
     seedVersion: 1,
     lessonBoundary: { grade: b.grade, duration: b.duration, scope: b.scope || '本课时主干' },
-    mainCase: b.caseDirection || short,
-    coreMechanism: '在“' + short + '”情境中，围绕核心地理要素正反演推其作用路径，并落到可迁移的干预判据。',
+    mainCase: b.caseDirection || '教材本节主线情境（版本与主案例待教师确认）',
+    coreMechanism: '在“' + short + '”本节课主线上，围绕核心地理要素正反演推其作用路径，并落到可迁移的干预判据。',
     rows: base.map((row) => ({ ...row, designIntent: '', openQuestions: [] })),
     openQuestions: []
   };
@@ -329,13 +330,14 @@ export function taskForSession(root, sessionId) {
   return readTask(root, pointer.taskId);
 }
 
-export function createTaskRecord({ taskId, sessionId, brief, now = Date.now() }) {
+export function createTaskRecord({ taskId, sessionId, brief, sourceTurn = null, now = Date.now() }) {
   assertTaskId(taskId);
   if (!ID_RE.test(sessionId)) throw taskError('SESSION_ID_INVALID', 'sessionId 非法');
   return {
     schemaVersion: SCHEMA_VERSION,
     taskId,
     sessionId,
+    sourceTurn: Number.isInteger(sourceTurn) ? sourceTurn : null,
     revision: 1,
     phase: 'planning',
     brief: normalizeBrief(brief).brief,
@@ -545,6 +547,7 @@ export function taskCard(record) {
     schemaVersion: record.schemaVersion,
     taskId: record.taskId,
     sessionId: record.sessionId,
+    sourceTurn: record.sourceTurn ?? null,
     revision: record.revision,
     phase: record.phase,
     blueprintVersion: record.blueprintVersion,

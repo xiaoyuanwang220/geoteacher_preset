@@ -1,24 +1,23 @@
-// geospark-ai-lesson —— 课程蓝图卡片（浏览器端）
+// geospark-ai-lesson —— 课程蓝图卡片（浏览器端，回合末尾内联）
 //
-// 落点：conversation.composer.dock（list / session，宿主已分配空间）。
-// 产品约束：蓝图由 AI 根据教师对话中的自然语言要求生成，卡片只负责“展示 + 确认/修改”，
-// 不提供任何课题/案例/年级/课时表单，也不要求教师在这里写提示词。
-// 仅在 agentPreset === 'geo-lesson-planner' 的会话显示；数据来源：
-//   GET  /geo/lesson/task?sessionId=...   读取 AI 生成并落盘的任务
-//   POST /geo/lesson/action               confirm / revise / cancel（教师事件，带 requestId 与 expectedRevision）
+// 落点：conversation.chat.turnTail（list / session）。宿主在每轮回答结束后渲染该槽位，
+// 因此卡片出现在 AI 本轮回复的下方，而不是输入框附近。
+// 产品约束：蓝图由 AI 根据教师对话中的自然语言要求生成，卡片只做“展示 + 确认/修改”，
+// 不提供课题/案例/年级/课时表单，也不要求教师在这里写提示词。
+// 数据来源：GET /geo/lesson/task?sessionId=...（按 sourceTurn 只在本轮渲染）
+//           POST /geo/lesson/action（confirm / revise / cancel，带 requestId 与 expectedRevision）
 window.__ModuleLoader__.load({
   id: 'geospark-ai-lesson',
   factory: (require) => {
     const React = require('react');
     const h = React.createElement;
 
-    const PRESET_ID = 'geo-lesson-planner';
     const TASK_ENDPOINT = '/geo/lesson/task';
     const ACTION_ENDPOINT = '/geo/lesson/action';
     const STYLE_ID = 'geo-lesson-card-styles';
 
     const CSS = [
-      '.geo-lesson-card{margin:0 0 8px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;',
+      '.geo-lesson-card{margin:8px 0 4px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;',
       'background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-size:12.5px;line-height:1.5}',
       '.geo-lesson-card .gl-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}',
       '.geo-lesson-card .gl-title{font-weight:600;font-size:13.5px}',
@@ -37,9 +36,7 @@ window.__ModuleLoader__.load({
       '.geo-lesson-card textarea{width:100%;box-sizing:border-box;margin-top:6px;padding:5px 8px;border-radius:8px;',
       'border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-primary);font-size:12px}',
       '.geo-lesson-card .gl-err{color:var(--dsw-alias-danger-primary, #c0392b);margin-top:6px}',
-      '.geo-lesson-card .gl-note{color:var(--dsw-alias-label-secondary);font-size:11px;margin-top:6px}',
-      '.geo-lesson-hint{margin:0 0 8px;padding:8px 12px;border:1px dashed var(--dsw-alias-border-l1);border-radius:10px;',
-      'color:var(--dsw-alias-label-secondary);font-size:11.5px}'
+      '.geo-lesson-card .gl-note{color:var(--dsw-alias-label-secondary);font-size:11px;margin-top:6px}'
     ].join('');
 
     function ensureStyles() {
@@ -88,9 +85,9 @@ window.__ModuleLoader__.load({
 
     function BlueprintCard(props) {
       const sessionId = props.sessionId;
+      const turn = Number(props.turn);
       const preset = typeof props.useProjection === 'function' ? props.useProjection('agentPreset') : undefined;
       const [task, setTask] = React.useState(null);
-      const [loaded, setLoaded] = React.useState(false);
       const [error, setError] = React.useState('');
       const [busy, setBusy] = React.useState(false);
       const [revising, setRevising] = React.useState(false);
@@ -101,21 +98,16 @@ window.__ModuleLoader__.load({
         try {
           const response = await fetch(TASK_ENDPOINT + '?sessionId=' + encodeURIComponent(sessionId), { credentials: 'same-origin' });
           const payload = await response.json();
-          if (payload && payload.ok) {
-            setTask(payload.data || null);
-            setLoaded(true);
-          }
+          if (payload && payload.ok) setTask(payload.data || null);
         } catch (err) { /* 网络抖动不打断界面 */ }
       }, [sessionId]);
 
-      React.useEffect(function () {
-        if (preset !== PRESET_ID) return undefined;
-        refresh();
-        const timer = window.setInterval(refresh, 4000);
-        return function () { window.clearInterval(timer); };
-      }, [preset, sessionId, refresh]);
+      // 只在回合末尾取一次：卡片的创建发生在同一回合，无需轮询。
+      React.useEffect(function () { refresh(); }, [refresh]);
 
-      if (preset !== PRESET_ID) return null;
+      if (preset !== undefined && preset !== 'geo-lesson-planner') return null;
+      if (!task || task.sourceTurn === null || task.sourceTurn === undefined) return null;
+      if (Number(task.sourceTurn) !== turn) return null;
 
       async function act(action, extra) {
         if (busy || !task) return;
@@ -143,19 +135,12 @@ window.__ModuleLoader__.load({
         } finally { setBusy(false); }
       }
 
-      // 没有任务时不渲染输入表单：蓝图只能由 AI 在对话中生成。
-      if (!task) {
-        if (!loaded) return null;
-        return h('div', { className: 'geo-lesson-hint' },
-          '直接在下方用一句话说明课题、年级、课时与案例方向，AI 会生成课程蓝图并在这里等待你确认。');
-      }
-
       const blueprint = task.blueprint;
       const phase = task.phase;
       if (!blueprint) {
         return h('div', { className: 'geo-lesson-card' },
           h('div', { className: 'gl-head' }, h('span', { className: 'gl-title' }, '课程方案'), h('span', { className: 'gl-badge' }, PHASE_LABELS[phase] || phase)),
-          h('div', { className: 'gl-meta' }, '任务 ' + task.taskId + ' 尚无可用蓝图，请在对话中说明备课要求。'),
+          h('div', { className: 'gl-meta' }, '任务 ' + task.taskId + ' 尚无可用蓝图，请在对话中补充备课要求。'),
           error ? h('div', { className: 'gl-err' }, error) : null);
       }
 
@@ -205,9 +190,9 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ensureStyles();
         ctx.effect(function () {
-          const dispose = ctx.slots.inject('conversation.composer.dock', function () {
+          const dispose = ctx.slots.inject('conversation.chat.turnTail', function () {
             return ctx.slots.register(
-              { name: 'conversation.composer.dock', id: 'geo-lesson-blueprint', order: 20, label: '课程蓝图' },
+              { name: 'conversation.chat.turnTail', id: 'geo-lesson-blueprint', order: 20 },
               BlueprintCard
             );
           });

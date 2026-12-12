@@ -16,7 +16,7 @@ T1 接入本地依据与教师确认持久化，T2 接入取证与渲染交付�
 | `geo-lesson-planner` | 教师会话：`geo_lesson_draft` / `geo_lesson_task` 工具 + `/geo/lesson/*` 工作台路由 + 本地读取与技能目录；**不**装配 web / subagent / present |
 | `geo-lesson-drafter-internal` | 内部构思会话：唯一插件行 `plugins/lesson-drafter-isolation`（persona + restrict/guard + 晚注册复查），零工具 |
 | `geospark-ai-lesson`（包根） | 让 `dsh-client-modules` 按 Loader entry 名发现本包的 `dsh.client`，把蓝图卡片送入浏览器启动图 |
-| 蓝图卡片 `client.js` | 只在 `geo-lesson-planner` 会话显示 **AI 根据对话要求生成**的蓝图，提供确认/修改/取消；不提供课题/案例/年级/课时表单或提示词输入 |
+| 蓝图卡片 `client.js` | 注册在 `conversation.chat.turnTail`：**AI 回复结束时**在对话末尾内联显示 AI 根据对话要求生成的蓝图（按 `sourceTurn` 只在本轮渲染），提供确认/修改/取消；不提供课题/案例/年级/课时表单或提示词输入 |
 
 ## 工具与路由
 
@@ -33,11 +33,19 @@ T1 接入本地依据与教师确认持久化，T2 接入取证与渲染交付�
 
 固定根目录 `<DSH_HOME>/geo-teacher/lesson-tasks/<taskId>/`：
 
-- `task.json`：schemaVersion / taskId / sessionId / revision / phase / brief / blueprintVersion / blueprint / approval / evidenceRefs / currentDelivery / draftRef；
+- `task.json`：schemaVersion / taskId / sessionId / sourceTurn / revision / phase / brief / blueprintVersion / blueprint / approval / evidenceRefs / currentDelivery / draftRef；
 - `requests/<requestId>.json`：教师动作回执，同 requestId 同内容返回首次结果，不同内容返回 `REQUEST_CONFLICT`；
 - `sessions/<sessionId>.json`：会话 → 当前任务指针。
 
 写入按 taskId 串行，锁内重读 revision，写同目录临时文件后原子替换。外部课题、文件名与案例方向都不进入内部路径。
+
+## 案例方向是可选输入
+
+教师可以指定案例（“以河西走廊荒漠化治理为主案例”），也可以不指定（“没思路”“深化课本情境”“按教材来”）。不指定时控制器把 `caseDirection` 留空，构思按**教材本节主线情境**生成，并把“教材版本/章节/主案例待确认”放进卡片的待查问题；不强迫教师先选案例，也不虚构地区/年份/数据。
+
+## 桌面端实时测试
+
+`~/.dsh/profiles/desktop` 已增量加入本包（`link` + `dsh.profile.bundles`，原清单备份在 `profiles/desktop/.geo-teacher-setup/`）。**必须完全退出 DSH Desktop（含托盘进程）再重启**，桌面端预设选择器才会出现「地理课程方案（备课）」。重启后在桌面会话里直接说备课要求即可；改本包代码后同理需要重启。
 
 ## 本地测试
 

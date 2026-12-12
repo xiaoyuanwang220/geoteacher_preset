@@ -56,14 +56,20 @@ function seedWithIntents() {
   };
 }
 
-test('简报校验：缺案例方向/非法年级或课时直接拒绝', () => {
+test('简报校验：案例方向可省略（教师没思路/深化课本情境）；非法年级或课时仍拒绝', () => {
   assert.deepEqual(normalizeBrief(BRIEF).issues, []);
+  const noCase = normalizeBrief({ topic: '生态脆弱区的综合治理', grade: '高二', duration: '45分钟' });
+  assert.deepEqual(noCase.issues, [], '教师没有思路时不应强迫其选择案例');
+  assert.equal(noCase.brief.caseDirection, '');
   const bad = normalizeBrief({ topic: '一', grade: '初三', duration: '40分钟', caseDirection: '' });
-  assert.equal(bad.issues.length, 4);
+  assert.equal(bad.issues.length, 3);
   assert.equal(normalizeBrief({ ...BRIEF, outputFormat: '' }).brief.outputFormat, 'docx');
 });
 
-test('固定蓝图种子：前四列沿用 lesson_map、末列为图件活动产出', () => {
+test('固定蓝图种子：前四列沿用 lesson_map、末列为图件活动产出；无案例方向时回落教材主线', () => {
+  const noCaseSeed = buildBlueprintSeed({ ...BRIEF, caseDirection: '' });
+  assert.match(noCaseSeed.mainCase, /教材本节主线/);
+  assert.doesNotMatch(noCaseSeed.mainCase, /河西走廊/);
   const seed = buildBlueprintSeed(BRIEF);
   assert.equal(seed.rows.length, 4);
   for (const row of seed.rows) {
@@ -103,9 +109,10 @@ test('任务记录：创建、原子写、会话指针与按会话恢复', () =>
   const root = tempRoot();
   try {
     const taskId = newTaskId(1000);
-    const record = createTaskRecord({ taskId, sessionId: 'session-abc', brief: BRIEF });
+    const record = createTaskRecord({ taskId, sessionId: 'session-abc', brief: BRIEF, sourceTurn: 3 });
     assert.equal(record.phase, 'planning');
     assert.equal(record.revision, 1);
+    assert.equal(record.sourceTurn, 3);
     writeTask(root, record);
     writeSessionPointer(root, 'session-abc', taskId);
     assert.deepEqual(scanTaskIds(root), [taskId]);
@@ -115,6 +122,7 @@ test('任务记录：创建、原子写、会话指针与按会话恢复', () =>
     assert.deepEqual(stray, []);
     const card = taskCard(readTask(root, taskId));
     assert.equal(isLossless(card), true);
+    assert.equal(card.sourceTurn, 3, '卡片需要 sourceTurn 才能在对应回合内联渲染');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

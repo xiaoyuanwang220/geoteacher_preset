@@ -135,6 +135,24 @@ async function main() {
   'phase=' + confirm.body?.data?.phase + '；approval=' + confirm.body?.data?.approval?.source + '；replay=' + replay.body?.replayed,
   { revision: confirm.body?.data?.revision, approval: confirm.body?.data?.approval });
 
+  // ── 2b. 案例方向可选：教师没思路 / 深化课本情境时不强制选案例 ──
+  const noCaseSession = await rpc('session', 'create', { request: { cwd: PROJECT_ROOT, agentPreset: 'geo-lesson-planner' } });
+  evidence.sessions.noCase = noCaseSession.sessionId;
+  const noCaseStart = await http('/geo/lesson/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      sessionId: noCaseSession.sessionId,
+      brief: { topic: '生态脆弱区的综合治理', grade: '高二', duration: '45分钟', outputFormat: 'docx', scope: '本课时主干' }
+    })
+  });
+  const noCaseTask = noCaseStart.body?.data;
+  record('optional-case-direction', noCaseStart.status === 200 && noCaseTask?.blueprint?.rows?.length >= 3
+    && /教材本节主线/.test(noCaseTask?.blueprint?.mainCase || '')
+    && (noCaseTask?.blueprint?.openQuestions || []).some((q) => /教材|主案例/.test(q)),
+  '未提供案例方向仍生成蓝图；mainCase=' + (noCaseTask?.blueprint?.mainCase || '?'),
+  { taskId: noCaseTask?.taskId, mainCase: noCaseTask?.blueprint?.mainCase });
+
   // ── 3. 模型入口 + 硬停 ─────────────────────────────────────
   const modelSession = await rpc('session', 'create', { request: { cwd: PROJECT_ROOT, agentPreset: 'geo-lesson-planner' } });
   evidence.sessions.model = modelSession.sessionId;

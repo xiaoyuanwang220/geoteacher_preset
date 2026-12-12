@@ -165,8 +165,9 @@ export function buildDrafterPrompt(brief, seed, { repairIssues } = {}) {
   lines.push('3. 每行必须填写 designIntent（≤180 字，说明这一环节为什么这样设计、教师最该审议什么），不得复述任务指令。');
   lines.push('4. 每行最多 2 条 openQuestions；整课 openQuestions 2–4 条，只写仍须查证或由教师决定的事项，不写通用建议。');
   lines.push('5. lessonBoundary、mainCase、coreMechanism 必须与简报一致，不得引入简报之外的数据或结论。');
-  lines.push('6. 不要写活动步骤、预设作答、检测答案；这些属于创作阶段。');
-  lines.push('7. 不得在 JSON 中出现 ## 教学过程 / 学案 / 逐字稿 等成品结构。');
+  lines.push('6. 若简报的 caseDirection 为空（教师没有思路或要求“深化课本情境”），主案例只写“教材本节主线情境”，并在 openQuestions 写明“需确认教材版本/章节与主案例”，不得虚构具体地区、年份或数据。');
+  lines.push('7. 不要写活动步骤、预设作答、检测答案；这些属于创作阶段。');
+  lines.push('8. 不得在 JSON 中出现 ## 教学过程 / 学案 / 逐字稿 等成品结构。');
   if (repairIssues && repairIssues.length) {
     lines.push('');
     lines.push('上一次输出未通过结构校验，请定点修正以下问题后重新输出完整 JSON：');
@@ -212,6 +213,15 @@ export default {
       const agents = ctx.get ? ctx.get('agents') : undefined;
       if (!agents || typeof agents.get !== 'function') return undefined;
       try { return agents.get(sessionId); } catch { return undefined; }
+    }
+    /** 当前回合号（卡片据此定位到对应回合的对话末尾渲染）；缺失时返回 null。 */
+    function currentTurn(agent) {
+      const agents = ctx.get ? ctx.get('agents') : undefined;
+      if (!agents || typeof agents.turnBoundaryOf !== 'function' || !agent) return null;
+      try {
+        const boundary = agents.turnBoundaryOf(agent.session);
+        return Number.isInteger(boundary && boundary.lastTurn) ? boundary.lastTurn : null;
+      } catch { return null; }
     }
 
     async function ensureDrafterPreset() {
@@ -313,13 +323,13 @@ export default {
       return null;
     }
 
-    async function startTask({ sessionId, brief, parentAgent, signal }) {
+    async function startTask({ sessionId, brief, parentAgent, signal, turn = null }) {
       const normalized = normalizeBrief(brief);
       if (normalized.issues.length) return toLosslessJson({ ok: false, code: 'LESSON_BRIEF_INVALID', message: '课程简报不完整', details: { issues: normalized.issues } });
       const existing = findActiveTask(sessionId);
       if (existing) return toLosslessJson({ ok: true, reused: true, data: taskCard(existing), card: { taskId: existing.taskId, phase: existing.phase, blueprintVersion: existing.blueprintVersion } });
       const taskId = newTaskId();
-      const record = createTaskRecord({ taskId, sessionId, brief: normalized.brief });
+      const record = createTaskRecord({ taskId, sessionId, brief: normalized.brief, sourceTurn: turn });
       record.history.push({ revision: 1, phase: 'planning', at: Date.now(), event: 'brief-recorded' });
       writeTask(root, record);
       writeSessionPointer(root, sessionId, taskId);
@@ -340,7 +350,7 @@ export default {
       lines.push('- 任务：' + d.taskId + '｜阶段：' + d.phase + '｜蓝图版本：v' + d.blueprintVersion + '｜revision：' + d.revision);
       const blueprint = d.blueprint;
       if (blueprint) {
-        lines.push('- 课时边界：' + blueprint.lessonBoundary.scope + '｜主案例：' + blueprint.mainCase);
+        lines.push('- 课时边界：' + blueprint.lessonBoundary.scope + '｜主案例：' + blueprint.mainCase + (brief.caseDirection ? '' : '（教师未指定案例，按教材主线待确认）'));
         lines.push('- 核心机理：' + blueprint.coreMechanism);
         lines.push('');
         lines.push('| 环节 | 情境脉络 | 真地理问题 | 教材核心知识 | 素养/能力 | 图件·活动·产出 |');
@@ -372,11 +382,11 @@ export default {
           topic: { type: 'string', description: '课题（如“生态脆弱区的综合治理”）' },
           grade: { type: 'string', description: '学段年级：高一 / 高二 / 高三' },
           duration: { type: 'string', description: '课时：45分钟 / 10分钟' },
-          caseDirection: { type: 'string', description: '教师明确的案例方向（区域/主案例/取向）；未明确时先询问教师，不要代填' },
+          caseDirection: { type: 'string', description: '案例方向（可省略）：教师已指定区域/主案例/取向时填写；未指定或要求深化课本情境时留空，由构思按教材本节主线生成并在待查问题中请教师确认' },
           outputFormat: { type: 'string', description: '交付格式：docx（Word）/ html / both，默认 docx' },
           scope: { type: 'string', description: '本课范围与明确不展开项，可省略' }
         },
-        required: ['topic', 'grade', 'duration', 'caseDirection'],
+        required: ['topic', 'grade', 'duration'],
         additionalProperties: false
       },
       output: {
@@ -406,7 +416,8 @@ export default {
             scope: args && args.scope
           },
           parentAgent: agent,
-          signal: exec && exec.signal
+          signal: exec && exec.signal,
+          turn: currentTurn(agent)
         });
         if (result && result.ok === true && typeof exec.concludeTurn === 'function') exec.concludeTurn();
         return result;
