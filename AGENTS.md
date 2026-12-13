@@ -1,6 +1,6 @@
 # GeoSparkAI Agent Guide
 
-基于 DeepSeek Harness（DSH Desktop `0.2.2-rc.5`）的高中地理教师辅助 Agent 仓库。
+基于 DeepSeek Harness（DSH Desktop `0.3.0-rc.1`）的高中地理教师辅助 Agent 仓库。
 
 ## 必跑验证命令
 
@@ -12,7 +12,7 @@ npm run verify:geo -- --runtime    # 完整重启 DSH Desktop 后执行（需设
 
 ## 工程不变量
 
-- 本地插件经 `.agent-presets/geo-teacher/package.json` `exports` 导出 `./plugins/<name>`，并在 `cordis.patch.yml` 引用 `geospark-ai-preset/plugins/<name>`（禁相对路径）。
+- 插件由所属包的 package.json exports 导出，通过 geospark-ai-preset、geospark-ai-host 或 geospark-ai-lesson 的 plugins 子路径装配。禁止相对路径。
 - `ctx.provide('X')` 必须列入 `cordis.patch.yml` 的 `isolate` 白名单；调用 `ctx.tools.register` 必须声明 `inject: ['tools']`；可选服务用 `ctx.get()` 判空；工具返回值严禁含 `undefined` 键（无损 JSON）。
 - `geo_solve` 只能在 `geo-solver-internal` 隔离子会话运行，prompt 仅含题面与题面图，严禁在作答前暴露答案/解析。
 - 术语唯一权威：`docs/术语表.md`；验收进度：`docs/engineering/验收待办.md`；架构决策：`docs/engineering/决策记录.md`；桌面会话轨迹排障：`docs/engineering/会话轨迹审查指南.md`。

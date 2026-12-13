@@ -378,7 +378,42 @@ function pointerRecord(record, event, at) {
   return { revision: record.revision, phase: record.phase, at, event };
 }
 
-export function applyDraft(root, taskId, { blueprint, expectedRevision, requestId }) {
+const EXPLICIT_DIRECT_AUTH_RE = /(?:跳过(?:蓝图)?确认|无需(?:蓝图)?确认|不用(?:等我)?确认|直接生成(?:整课|全套|教案|学案)|免确认直接)/;
+
+/**
+ * 判断教师原话是否构成“当次显式直接生成授权”。
+ * 严格约束：“给我 Word”“保存为 Word”“深化课本情境”等普通交付或情境表达均不构成授权。
+ */
+export function isExplicitDirectAuthorization(text) {
+  const s = typeof text === 'string' ? text.trim() : '';
+  if (!s) return false;
+  return EXPLICIT_DIRECT_AUTH_RE.test(s);
+}
+
+export function applyBriefUpdate(root, taskId, { brief, basisRef, sourceTurn, requestId }) {
+  return withTaskLock(assertTaskId(taskId), async () => {
+    const record = readTask(root, taskId);
+    if (!record) throw taskError('TASK_NOT_FOUND', '任务不存在: ' + taskId);
+    const now = Date.now();
+    const nextRevision = record.revision + 1;
+    const next = {
+      ...record,
+      revision: nextRevision,
+      phase: 'planning',
+      brief: brief ? { ...record.brief, ...brief } : record.brief,
+      basisRef: basisRef !== undefined ? basisRef : record.basisRef,
+      sourceTurn: sourceTurn !== undefined && sourceTurn !== null ? sourceTurn : record.sourceTurn,
+      approval: null,
+      updatedAt: now,
+      lastRequestId: requestId || null,
+      history: [...record.history, pointerRecord({ revision: nextRevision, phase: 'planning' }, 'brief-updated', now)]
+    };
+    writeTask(root, next);
+    return { ok: true, data: next };
+  });
+}
+
+export function applyDraft(root, taskId, { blueprint, expectedRevision, requestId, basisRef, directGenerateAuthorized = false, authorizationQuote = '' }) {
   return withTaskLock(taskId, async () => {
     const record = readTask(root, taskId);
     if (!record) throw taskError('TASK_NOT_FOUND', '任务不存在: ' + taskId);
@@ -386,16 +421,30 @@ export function applyDraft(root, taskId, { blueprint, expectedRevision, requestI
       return staleConflict(record);
     }
     if (!blueprint) throw taskError('BLUEPRINT_REQUIRED', '缺少结构化蓝图');
+    const now = Date.now();
+    const nextRevision = record.revision + 1;
+    const nextVersion = record.blueprintVersion + 1;
+    const authorized = directGenerateAuthorized === true && isExplicitDirectAuthorization(authorizationQuote);
+    const nextPhase = authorized ? 'researching' : 'awaiting_confirmation';
+    const nextApproval = authorized
+      ? {
+          blueprintVersion: nextVersion,
+          source: 'explicit_direct_authorization',
+          quote: String(authorizationQuote).trim().slice(0, 200),
+          at: now
+        }
+      : null;
     const next = {
       ...record,
-      revision: record.revision + 1,
-      phase: 'awaiting_confirmation',
-      blueprintVersion: record.blueprintVersion + 1,
-      blueprint: { ...blueprint, version: record.blueprintVersion + 1 },
-      approval: null,
-      updatedAt: Date.now(),
+      revision: nextRevision,
+      phase: nextPhase,
+      blueprintVersion: nextVersion,
+      blueprint: { ...blueprint, version: nextVersion },
+      basisRef: basisRef !== undefined ? basisRef : record.basisRef,
+      approval: nextApproval,
+      updatedAt: now,
       lastRequestId: requestId || null,
-      history: [...record.history, pointerRecord({ revision: record.revision + 1, phase: 'awaiting_confirmation' }, 'blueprint-submitted', Date.now())]
+      history: [...record.history, pointerRecord({ revision: nextRevision, phase: nextPhase }, authorized ? 'blueprint-auto-authorized' : 'blueprint-submitted', now)]
     };
     writeTask(root, next);
     return { ok: true, data: next };
@@ -521,11 +570,13 @@ export function applyTeacherAction(root, { taskId, requestId, expectedRevision, 
       return { ok: true, data: { taskId, revision: next.revision, phase: next.phase, blueprintVersion: next.blueprintVersion } };
     }
     if (action === 'resume') {
-      if (!['cancelled', 'planning', 'awaiting_confirmation'].includes(record.phase)) {
+      if (!['cancelled', 'planning', 'awaiting_confirmation', 'awaiting_evidence_decision'].includes(record.phase)) {
         return { ok: false, code: 'PHASE_CONFLICT', message: '当前阶段不可恢复: ' + record.phase };
       }
       const now = Date.now();
-      const phase = record.blueprint ? 'awaiting_confirmation' : 'planning';
+      const phase = record.phase === 'awaiting_evidence_decision'
+        ? 'researching'
+        : (record.blueprint ? 'awaiting_confirmation' : 'planning');
       const next = {
         ...record,
         revision: record.revision + 1,
@@ -537,7 +588,87 @@ export function applyTeacherAction(root, { taskId, requestId, expectedRevision, 
       writeReceipt(root, taskId, requestId, { requestId, payloadHash: payloadHash(payload), result: { taskId, revision: next.revision, phase, blueprintVersion: next.blueprintVersion }, at: now });
       return { ok: true, data: { taskId, revision: next.revision, phase, blueprintVersion: next.blueprintVersion } };
     }
+    if (action === 'evidence_decision') {
+      if (record.phase !== 'awaiting_evidence_decision') {
+        return { ok: false, code: 'PHASE_CONFLICT', message: '当前阶段无需证据决策: ' + record.phase };
+      }
+      const decision = String(feedback || '').trim();
+      const now = Date.now();
+      let phase = 'researching';
+      let approval = record.approval;
+      if (decision.startsWith('supplement')) phase = 'drafting';
+      else if (decision.startsWith('replan')) { phase = 'planning'; approval = null; }
+      else phase = 'researching';
+      const next = {
+        ...record,
+        revision: record.revision + 1,
+        phase,
+        approval,
+        unresolvedGaps: phase === 'drafting' ? [] : (record.unresolvedGaps || []),
+        revisionNotes: decision ? [...(record.revisionNotes || []), { at: now, feedback: decision }] : (record.revisionNotes || []),
+        updatedAt: now,
+        history: [...record.history, pointerRecord({ revision: record.revision + 1, phase }, 'teacher-evidence-decision:' + (decision || 'retry'), now)]
+      };
+      writeTask(root, next);
+      const result = { taskId, revision: next.revision, phase, blueprintVersion: next.blueprintVersion, decision: decision || 'retry' };
+      writeReceipt(root, taskId, requestId, { requestId, payloadHash: payloadHash(payload), result, at: now });
+      return { ok: true, data: result };
+    }
     return { ok: false, code: 'ACTION_UNKNOWN', message: '未知动作: ' + String(action) };
+  });
+}
+
+export function applyResearchOutcome(root, taskId, { blueprintVersion, evidenceRefs, unresolvedGaps, ledgerPath, requestId }) {
+  return withTaskLock(assertTaskId(taskId), async () => {
+    const record = readTask(root, taskId);
+    if (!record) return { ok: false, code: 'TASK_NOT_FOUND', message: '任务不存在: ' + taskId };
+    if (record.phase === 'cancelled') return { ok: false, code: 'TASK_CANCELLED', message: '任务已取消' };
+    if (Number.isInteger(blueprintVersion) && blueprintVersion !== record.blueprintVersion) {
+      return { ok: false, code: 'STALE_BLUEPRINT_VERSION', message: '蓝图版本已变化' };
+    }
+    const now = Date.now();
+    const hasUnresolved = Array.isArray(unresolvedGaps) && unresolvedGaps.length > 0;
+    const nextPhase = hasUnresolved ? 'awaiting_evidence_decision' : 'drafting';
+    const next = {
+      ...record,
+      revision: record.revision + 1,
+      phase: nextPhase,
+      evidenceRefs: Array.isArray(evidenceRefs) ? evidenceRefs : (record.evidenceRefs || []),
+      unresolvedGaps: hasUnresolved ? unresolvedGaps : [],
+      evidenceLedgerPath: ledgerPath || record.evidenceLedgerPath || null,
+      updatedAt: now,
+      lastRequestId: requestId || null,
+      history: [...record.history, pointerRecord({ revision: record.revision + 1, phase: nextPhase }, hasUnresolved ? 'research-blocked' : 'research-completed', now)]
+    };
+    writeTask(root, next);
+    return { ok: true, data: next };
+  });
+}
+
+export function applyBuildOutcome(root, taskId, { blueprintVersion, ok, delivery, draftRef, errors, requestId }) {
+  return withTaskLock(assertTaskId(taskId), async () => {
+    const record = readTask(root, taskId);
+    if (!record) return { ok: false, code: 'TASK_NOT_FOUND', message: '任务不存在: ' + taskId };
+    if (record.phase === 'cancelled') return { ok: false, code: 'TASK_CANCELLED', message: '任务已取消' };
+    if (Number.isInteger(blueprintVersion) && blueprintVersion !== record.blueprintVersion) {
+      return { ok: false, code: 'STALE_BLUEPRINT_VERSION', message: '蓝图版本已变化' };
+    }
+    const now = Date.now();
+    const nextPhase = ok ? 'delivered' : 'drafting';
+    const next = {
+      ...record,
+      revision: record.revision + 1,
+      phase: nextPhase,
+      draftRef: draftRef || record.draftRef || null,
+      // 失败时严格保留既有 currentDelivery，确保旧成品仍可打开
+      currentDelivery: ok ? delivery : record.currentDelivery,
+      lastBuildErrors: ok ? [] : (Array.isArray(errors) ? errors : []),
+      updatedAt: now,
+      lastRequestId: requestId || null,
+      history: [...record.history, pointerRecord({ revision: record.revision + 1, phase: nextPhase }, ok ? 'build-delivered' : 'build-failed', now)]
+    };
+    writeTask(root, next);
+    return { ok: true, data: next };
   });
 }
 
@@ -555,6 +686,11 @@ export function taskCard(record) {
     basisRef: record.basisRef,
     blueprint: record.blueprint,
     approval: record.approval,
+    evidenceRefs: record.evidenceRefs || [],
+    unresolvedGaps: record.unresolvedGaps || [],
+    evidenceLedgerPath: record.evidenceLedgerPath || null,
+    draftRef: record.draftRef || null,
+    currentDelivery: record.currentDelivery || null,
     updatedAt: record.updatedAt
   });
 }

@@ -10,6 +10,7 @@
   },
   "files": [
     "index.js",
+    "LICENSE",
     "README.md",
     "obsidian_vault/04_题目/",
     "obsidian_vault/90_附件/"

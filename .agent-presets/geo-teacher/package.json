@@ -36,6 +36,7 @@
   },
   "files": [
     "README.md",
+    "LICENSE",
     "cordis.patch.yml",
     "data/config/",
     "plugins/",
@@ -45,7 +46,12 @@
   "dependencies": {
     "yaml": "^2.7.0"
   },
-  "optionalDependencies": {
-    "geospark-ai-data": "^0.1.0"
+  "peerDependenciesMeta": {
+    "geospark-ai-data": { "optional": true }
+  },
+  "peerDependencies": {
+    "geospark-ai-data": "^0.1.0",
+    "geospark-ai-host": "^0.1.0",
+    "geospark-ai-lesson": "^0.1.0"
   }
 }

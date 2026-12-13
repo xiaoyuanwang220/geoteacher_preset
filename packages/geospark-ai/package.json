@@ -9,10 +9,13 @@
   "exports": {
     ".": "./bin/cli.mjs",
     "./cli": "./bin/cli.mjs",
+    "./components": "./lib/components.mjs",
     "./package.json": "./package.json"
   },
   "files": [
     "bin/",
+    "lib/",
+    "LICENSE",
     "README.md"
   ],
   "repository": {

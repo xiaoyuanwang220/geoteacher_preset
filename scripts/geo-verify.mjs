@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname, resolve as resolvePath } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkDocsIntegrity } from './check-docs.mjs';
+import { MANAGED_PACKAGES, resolvePackageDir } from '../packages/geospark-ai/lib/components.mjs';
 
 // ── 路径（环境计算，不写死用户名） ────────────────────────────
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -31,7 +32,8 @@ const PATCH_FILE = join(PRESET_SRC, 'cordis.patch.yml');
 const PKG_FILE = join(PRESET_SRC, 'package.json');
 const SKILLS_DIR = join(PRESET_SRC, 'skills');
 const PRESET_PKG_NAME = 'geospark-ai-preset';
-// 课程方案业务包（T0 起与旧预设并存；T4 才迁移资源与发布声明）
+const HOST_SRC = join(PROJECT_ROOT, 'packages', 'geospark-ai-host');
+// 课程方案业务包（已纳入多 Bundle 底座正式安装/升级/卸载/发行流程）
 const LESSON_SRC = join(PROJECT_ROOT, 'packages', 'geospark-ai-lesson');
 const LESSON_PATCH_FILE = join(LESSON_SRC, 'cordis.patch.yml');
 const LESSON_PKG_FILE = join(LESSON_SRC, 'package.json');
@@ -97,9 +99,10 @@ function readJson(path) {
   try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; }
 }
 
-/** 预设包与课程方案包的插件入口（语法/导入/apply 冒烟共用）。 */
+/** 宿主包、预设包与课程方案包的插件入口（语法/导入/apply 冒烟共用）。 */
 function pluginEntryFiles() {
   return [
+    ...globPattern(join(HOST_SRC, 'plugins'), 'index.js'),
     ...globPattern(join(PRESET_SRC, 'plugins'), 'index.js'),
     ...globPattern(join(LESSON_SRC, 'plugins'), 'index.js')
   ];
@@ -468,50 +471,51 @@ async function checkLessonT0() {
       && (pkg.files || []).includes('client.js'),
     `${pkg.name || '(无 name)'} v${pkg.version || '?'}；patch=${patchRel || '缺失'}；client=${client ? client.platform : '缺失'}；包根入口=${rootExport}`);
 
-  // cordis.patch.yml：两个预设声明 + 构思预设为唯一隔离插件行
+  // cordis.patch.yml：统一入口收敛后，课程包只保留包根 Loader 行，不再单独声明冗余预设；
+  // 课程控制器挂载在统一主预设 GeoSparkAI（id: geo-teacher），构思子会话复用 geo-solver-internal。
   let patchText = '';
   if (existsSync(LESSON_PATCH_FILE)) patchText = readFileSync(LESSON_PATCH_FILE, 'utf8');
   const view = patchText ? parsePatchStructure(patchText) : null;
-  let decOk = !!(view && view.declaration && view.declaration.configId === 'geo-lesson-planner' && view.declaration.pluginCount > 0
-    && /id:\s*geo-lesson-drafter-internal\b/.test(patchText));
-  add('lesson-patch', '课程预设声明（geo-lesson-planner + geo-lesson-drafter-internal）', decOk,
-    decOk ? '两个预设均声明；构思预设 order 999（内部使用）' : '缺少作业预设声明或构思子预设声明');
+  const presetPatchText = existsSync(PATCH_FILE) ? readFileSync(PATCH_FILE, 'utf8') : '';
+  const mountedInMain = presetPatchText.includes("name: 'geospark-ai-lesson/plugins/lesson-controller'");
+  const noDuplicatePresets = !/id:\s*geo-lesson-planner\b/.test(patchText)
+    && !/id:\s*geo-lesson-drafter-internal\b/.test(patchText);
+  const decOk = mountedInMain && noDuplicatePresets;
+  add('lesson-patch', '统一入口收敛（lesson-controller 挂入 GeoSparkAI，无冗余课程预设）', decOk,
+    decOk
+      ? 'lesson-controller 挂入 geo-teacher（GeoSparkAI）；构思复用 geo-solver-internal'
+      : `mountedInMain=${mountedInMain}, noDuplicatePresets=${noDuplicatePresets}`);
 
-  // 引用每个本包子路径都必须在 exports 中且目标存在
+  // 课程包导出目标存在（含 lesson-controller 与保留的 lesson-drafter-isolation）
   let wiringOk = true;
-  const refs = [];
-  for (const row of (view && view.pluginRows) || []) {
-    if (!row.name || !row.name.startsWith(LESSON_PKG_NAME + '/')) continue;
-    const sub = './' + row.name.slice(LESSON_PKG_NAME.length + 1);
+  const requiredSubs = ['./plugins/lesson-controller', './plugins/lesson-drafter-isolation'];
+  for (const sub of requiredSubs) {
     const target = exportsMap[sub];
-    refs.push(sub);
     if (!target || !existsSync(join(LESSON_SRC, target))) {
       wiringOk = false;
-      add('lesson-exports', '导出缺失: ' + sub, false, 'patch 行 ' + row.id + ' 引用 ' + row.name + '，exports=' + String(target));
+      add('lesson-exports', '导出缺失: ' + sub, false, 'exports=' + String(target));
     }
   }
-  add('lesson-exports', '课程包导出覆盖 patch 引用', wiringOk && refs.length >= 2,
-    wiringOk ? refs.length + ' 个子路径均有导出且目标存在' : '存在缺失导出或引用数不足');
+  add('lesson-exports', '课程包导出目标完整', wiringOk,
+    wiringOk ? requiredSubs.length + ' 个插件子路径均有导出且目标存在' : '存在缺失导出');
 
   // 客户端卡片发现条件：patch 必须有一行以包根名激活本包，否则 dsh-client-modules 看不到 dsh.client。
   const rootRow = (view && view.pluginRows || []).some((row) => row.name === LESSON_PKG_NAME);
   add('lesson-client-discovery', '包根 Loader 行存在（dsh-client-modules 可发现 dsh.client）', rootRow,
     rootRow ? 'patch 行 name=' + LESSON_PKG_NAME + '；client.js 进入浏览器启动图' : 'patch 缺少 name=' + LESSON_PKG_NAME + ' 的包根行，客户端卡片不会被发现');
 
-  // 构思预设能力边界：按行切出构思预设块（到文件尾或下一个同级 preset 声明），要求只有隔离插件行。
-  const drafterAt = patchText.indexOf('id: preset-geo-lesson-drafter-internal');
-  const tail = drafterAt >= 0 ? patchText.slice(drafterAt) : '';
-  const nextPresetAt = tail.slice(1).search(/\n\s{4}- id: preset-/);
-  const drafterBlock = nextPresetAt >= 0 ? tail.slice(1, nextPresetAt + 1) : tail;
-  const drafterRowIds = [...drafterBlock.matchAll(/^\s*- id:\s*([A-Za-z0-9._-]+)\s*$/gm)].map((match) => match[1]);
-  const drafterNames = [...drafterBlock.matchAll(/^\s*name:\s*['"]?([^'"\r\n]+?)['"]?\s*$/gm)].map((match) => match[1].trim());
+  // 构思隔离复用唯一内部零工具预设 geo-solver-internal，验证其仍为单行隔离插件。
+  const solverAt = presetPatchText.indexOf('id: preset-geo-solver-internal');
+  const solverTail = solverAt >= 0 ? presetPatchText.slice(solverAt) : '';
+  const solverRowIds = [...solverTail.matchAll(/^\s*- id:\s*([A-Za-z0-9._-]+)\s*$/gm)].map((match) => match[1]);
+  const solverNames = [...solverTail.matchAll(/^\s*name:\s*['"]?([^'"\r\n]+?)['"]?\s*$/gm)].map((match) => match[1].trim());
   const forbiddenNames = ['@deepseek-ai/dsh-tool-bash', '@deepseek-ai/dsh-tool-pwsh', '@deepseek-ai/dsh-tool-web', '@deepseek-ai/dsh-tool-fs', '@deepseek-ai/dsh-tool-fs-search', '@deepseek-ai/dsh-tool-subagent', '@deepseek-ai/dsh-tool-present', '@deepseek-ai/dsh-plugin-manager'];
-  const leakedNames = forbiddenNames.filter((name) => drafterNames.includes(name));
-  const singleRow = drafterAt >= 0 && drafterRowIds.length === 1 && drafterNames.includes(LESSON_PKG_NAME + '/plugins/lesson-drafter-isolation');
-  add('lesson-drafter-boundary', '构思子预设只装配隔离插件（无 shell/网络/委派/交付/文件写）', singleRow && leakedNames.length === 0,
+  const leakedNames = forbiddenNames.filter((name) => solverNames.includes(name));
+  const singleRow = solverAt >= 0 && solverRowIds.length === 1 && solverNames.includes(PRESET_PKG_NAME + '/plugins/solver-isolation');
+  add('lesson-drafter-boundary', '构思复用唯一零工具隔离预设（geo-solver-internal 无 shell/网络/委派/交付/文件写）', singleRow && leakedNames.length === 0,
     singleRow && leakedNames.length === 0
-      ? '唯一插件行 lesson-drafter-isolation；声明体 ' + drafterBlock.length + ' 字节'
-      : '插件行=' + drafterRowIds.join(',') + '；违禁行=' + (leakedNames.join(',') || '无'));
+      ? '唯一内部预设 geo-solver-internal（单行 solver-isolation）'
+      : '插件行=' + solverRowIds.join(',') + '；违禁行=' + (leakedNames.join(',') || '无'));
 
   // 控制器源码契约
   const controllerFile = join(LESSON_SRC, 'plugins', 'lesson-controller', 'index.js');
@@ -600,7 +604,7 @@ async function checkLessonT0() {
     const idOk = clientSrc.includes("id: 'geospark-ai-lesson'");
     const slotOk = clientSrc.includes('conversation.chat.turnTail') && !clientSrc.includes('conversation.composer.dock');
     const routesOk = ['/geo/lesson/task', '/geo/lesson/action'].every((path) => clientSrc.includes(path));
-    const gateOk = clientSrc.includes("geo-lesson-planner") && clientSrc.includes('awaiting_confirmation') && clientSrc.includes('sourceTurn');
+    const gateOk = clientSrc.includes("geo-teacher") && clientSrc.includes('awaiting_confirmation') && clientSrc.includes('sourceTurn');
     // 产品约束：蓝图由 AI 生成，卡片不得提供填表或提示词输入。
     const noManualForm = !clientSrc.includes('/geo/lesson/start') && !clientSrc.includes('案例方向（必填');
     add('lesson-ui-card', '工作台课程卡片（AI 生成蓝图 + 确认/修改，无填表入口）',
@@ -1371,12 +1375,84 @@ function checkDeployment() {
   }
 }
 
+// ── 10b. 多 Bundle 工程底座一致性检查 ─────────────────────────
+function checkMultiBundleBase() {
+  const bundles = MANAGED_PACKAGES.filter((pkg) => pkg.bundle);
+  const badBundles = [];
+  for (const pkg of bundles) {
+    const dir = resolvePackageDir(PROJECT_ROOT, pkg);
+    const pkgFile = join(dir, 'package.json');
+    if (!existsSync(pkgFile)) {
+      badBundles.push(`${pkg.name}: 缺少 package.json`);
+      continue;
+    }
+    const meta = readJson(pkgFile);
+    if (!meta || meta.name !== pkg.name) {
+      badBundles.push(`${pkg.name}: package.json name 不匹配`);
+      continue;
+    }
+    const patchRel = meta.dsh && meta.dsh.bundle && meta.dsh.bundle.patch;
+    if (typeof patchRel !== 'string' || !patchRel.trim()) {
+      badBundles.push(`${pkg.name}: 缺少 dsh.bundle.patch`);
+      continue;
+    }
+    const patchAbs = resolvePath(dir, patchRel);
+    if (!existsSync(patchAbs)) {
+      badBundles.push(`${pkg.name}: patch 文件不存在 (${patchRel})`);
+      continue;
+    }
+    const patchView = parsePatchStructure(readFileSync(patchAbs, 'utf8'));
+    const exportsMap = meta.exports && typeof meta.exports === 'object' ? meta.exports : {};
+    for (const row of patchView.pluginRows) {
+      if (!row.name) {
+        badBundles.push(`${pkg.name}: patch 行 ${row.id} 缺少 name`);
+        continue;
+      }
+      if (row.name.startsWith('./') || row.name.startsWith('../')) {
+        badBundles.push(`${pkg.name}: 禁止相对路径插件名 ${row.name}`);
+        continue;
+      }
+      if (row.name === pkg.name || row.name.startsWith(pkg.name + '/')) {
+        const sub = row.name === pkg.name ? '.' : './' + row.name.slice(pkg.name.length + 1);
+        const target = exportsMap[sub];
+        if (typeof target !== 'string' || !existsSync(resolvePath(dir, target))) {
+          badBundles.push(`${pkg.name}: patch 引用 ${row.name} 未在 exports 导出或目标不存在`);
+        }
+      }
+    }
+  }
+  add('multi-bundle-wiring', '多 Bundle 底座声明与导出接线（4 个 Bundle）', badBundles.length === 0,
+    badBundles.length === 0
+      ? bundles.map((b) => b.name).join(' / ')
+      : badBundles.slice(0, 4).join('；'));
+
+  const hostHealthFile = join(HOST_SRC, 'plugins', 'health', 'index.js');
+  let hostOk = false;
+  let hostDetail = '缺少 packages/geospark-ai-host/plugins/health/index.js';
+  if (existsSync(hostHealthFile)) {
+    const src = readFileSync(hostHealthFile, 'utf8');
+    const hasPath = src.includes("'/geo/health'");
+    const hasEffect = src.includes('ctx.effect');
+    const noBusinessImport = !/geospark-ai-(?:preset|lesson|ui|data)/.test(src);
+    hostOk = hasPath && hasEffect && noBusinessImport;
+    hostDetail = hostOk
+      ? 'GET /geo/health + ctx.effect 回收 + 零业务包依赖'
+      : `hasPath=${hasPath}, hasEffect=${hasEffect}, noBusinessImport=${noBusinessImport}`;
+  }
+  add('host-bundle-health', '宿主诊断 Bundle（geospark-ai-host /geo/health）', hostOk, hostDetail);
+}
+
 // ── 11. 运行时冒烟 ──────────────────────────────────────────
 function httpGet(url, timeoutMs = 10000, collectBody = false) {
   return new Promise((resolve, reject) => {
     const mod = url.startsWith('https') ? import('node:https') : import('node:http');
     mod.then(({ default: http }) => {
-      const req = http.get(url, { timeout: timeoutMs }, (res) => {
+      const headers = {};
+      const target = new URL(url);
+      if (process.env.DSH_WEB_COOKIE && ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) {
+        headers.Cookie = process.env.DSH_WEB_COOKIE;
+      }
+      const req = http.get(url, { timeout: timeoutMs, headers }, (res) => {
         if (!collectBody) { resolve({ status: res.statusCode }); res.resume(); return; }
         let raw = '';
         res.setEncoding('utf8');
@@ -1392,31 +1468,49 @@ function httpGet(url, timeoutMs = 10000, collectBody = false) {
 
 async function checkRuntime() {
   if (!DSH_WEB) {
-    add('runtime', '运行时冒烟 /geo/core/health', false,
+    add('runtime', '运行时冒烟 /geo/health 与 /geo/core/health', false,
       '未设置环境变量 DSH_WEB_URL（DSH 桌面端采用系统动态端口；请在 DSH 会话终端内运行，或显式传入 DSH_WEB_URL=http://127.0.0.1:<port>）');
     return false;
   }
   const endpoints = [
-    { path: '/geo/core/health', expect: 200, checkJson: true },
+    {
+      path: '/geo/health',
+      expect: 200,
+      validate(data) {
+        if (data && data.status === 'ok' && data.package === 'geospark-ai-host' && typeof data.version === 'string' && data.version) {
+          return { ok: true, detail: `JSON status=${data.status} package=${data.package}@${data.version}` };
+        }
+        return { ok: false, detail: `非宿主健康 JSON（status=${data && data.status}, package=${data && data.package}）` };
+      },
+      nonJsonHint: '非 JSON（geospark-ai-host 未挂载——请确认已加入 profile bundles 并重启 DSH）'
+    },
+    {
+      path: '/geo/core/health',
+      expect: 200,
+      validate(data) {
+        if (data && data.status === 'success' && typeof data.bankQuestions === 'number') {
+          return { ok: true, detail: `JSON status=${data.status} bank=${data.bankQuestions}题 indexFromDisk=${!!data.indexFromDisk}` };
+        }
+        return { ok: false, detail: `非健康 JSON（status=${data && data.status}）` };
+      },
+      nonJsonHint: '非 JSON（疑似 SPA 兜底，geo-teacher 预设未挂载——请先在桌面打开一个 geo-teacher 会话触发挂载后重试）'
+    }
   ];
   let allOk = true;
   for (const ep of endpoints) {
     try {
-      const resp = await httpGet(`${DSH_WEB}${ep.path}`, 10000, !!ep.checkJson);
+      const resp = await httpGet(`${DSH_WEB}${ep.path}`, 10000, true);
       let ok = resp.status === ep.expect;
       let detail = `HTTP ${resp.status}`;
-      if (ok && ep.checkJson) {
+      if (ok) {
         try {
           const data = JSON.parse(resp.body);
-          if (data && data.status === 'success' && typeof data.bankQuestions === 'number') {
-            detail += ` | JSON status=${data.status} bank=${data.bankQuestions}题 indexFromDisk=${!!data.indexFromDisk}`;
-          } else {
-            ok = false;
-            detail += ` | 非健康 JSON（status=${data && data.status}）`;
-          }
+          const check = ep.validate(data);
+          ok = check.ok;
+          detail += ` | ${check.detail}`;
         } catch {
           ok = false;
-          detail += ` | 非 JSON（疑似 SPA 兜底，geo-teacher 预设未挂载——请先在桌面打开一个 geo-teacher 会话触发挂载后重试）: ${resp.body.slice(0, 60)}`;
+          detail += ` | ${ep.nonJsonHint}: ${resp.body.slice(0, 60)}`;
         }
       }
       add('runtime', `运行时冒烟 ${ep.path}`, ok, detail);
@@ -1482,6 +1576,7 @@ if (flags.source) {
   await checkPipelineDiscipline();
   await checkQuestionPackage();
   await checkLessonT0();
+  checkMultiBundleBase();
   checkDeployment();
   checkBackups();
   console.log();
@@ -1489,7 +1584,7 @@ if (flags.source) {
 
 let runtimeOk = true;
 if (flags.runtime) {
-  console.log(`── 运行时冒烟（${DSH_WEB || '未传入 DSH_WEB_URL'}；需确认桌面已完整重启） ──`);
+  console.log(`── 运行时冒烟（${DSH_WEB ? new URL(DSH_WEB).origin : '未传入 DSH_WEB_URL'}；需确认桌面已完整重启） ──`);
   runtimeOk = await checkRuntime();
   console.log();
 }

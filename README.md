@@ -22,48 +22,33 @@ GeoSparkAI 是运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepse
 
 | 项 | 要求 |
 | :-- | :-- |
-| DSH | Desktop **`0.2.2-rc.5`**（现行已验证基线；`< 0.2.1` 不支持，桌面端端口由系统动态分配，以 `DSH_WEB_URL` 为准） |
+| DSH | Desktop **`0.3.0-rc.1`**（现行已验证基线；`< 0.2.1` 不支持，桌面端端口由系统动态分配，以 `DSH_WEB_URL` 为准） |
 | 平台 | Windows（本机实测平台）；核心逻辑为纯 Node ESM，其他平台未完整验证 |
-| Node | 随 DSH 桌面端附带（实测 `v24.21.0`）；仓库脚本只用 ESM 与 `node:test` |
+| Node | 随 DSH 桌面端附带（实测 `v24.22.3`）；仓库脚本只用 ESM 与 `node:test` |
 | Python | `3.12`（仅课程方案 HTML/DOCX 渲染与复核脚本需要，DOCX 依赖 `python-docx`） |
 | 数据 | **随包内置**：考点库随核心预设包 `geospark-ai-preset` 内置（`.agent-presets/geo-teacher/data/config/`），真题库由独立数据包 `geospark-ai-data` 提供（含题图）；支持在配置中替换为自有目录 |
 
 ## 安装与更新
 
-无需安装 Git 或克隆源码仓库，在已安装 DSH Desktop（`>= 0.2.1`）的电脑上任选以下一种方式即可安装：
+当前源码版包含六个包。安装器 `geospark-ai` 管理四个 Bundle（宿主、核心预设、课程方案、输入区 UI）和一个独立真题数据包。仅安装旧版预设和 UI 会缺少跨包插件。
 
-### 方式一：DSH Desktop 图形界面安装（无需命令行，推荐普通教师）
+### 从源码安装或更新
 
-打开 DSH Desktop → 进入 **插件** 页面 → 点击 **添加插件**，**分两次**填入以下 2 个 npm 包名并点击「安装」：
-
-1. **必装**：`geospark-ai-preset`
-   核心预设包（含 7 个地理工具插件、4 个教师技能与内置考点库），安装时会自动通过 `optionalDependencies` 一并安装真题与配图数据包 `geospark-ai-data`。
-2. **推荐装**：`geospark-ai-ui`
-   会话输入区「讲题／课程方案」快捷功能与参数选择器（不装也可通过纯自然语言对话使用，装上后体验完整）。
-
-> - **网络加速**：如国内下载较慢，可在「添加插件」弹窗中先切换 **安装源** 后再安装。
-> - **切勿填错包名**：不要在弹窗中输入 `geospark-ai`（命令行安装器，非 DSH 插件）或 `geospark-ai-data`（纯数据包，无插件入口，已随预设包自动安装）。
-> - **后续升级**：按 DSH 桌面端提示，先在插件列表中卸载旧版 `geospark-ai-preset` 与 `geospark-ai-ui`，再按上述步骤重新添加即可。
-
-### 方式二：命令行一键安装与升级（推荐熟悉终端或需一键更新）
-
-打开终端（PowerShell / CMD）执行一行命令，自动完成核心预设、输入区 UI 与真题数据包的挂载：
+先启动一次 DSH Desktop 初始化配置，再用本机 Node.js 与 npm 在仓库根目录运行以下命令。
 
 ```sh
-# 首次一键安装（自动挂载 geospark-ai-preset + geospark-ai-ui + geospark-ai-data）
-npx geospark-ai@latest install --yes
-
-# 国内网络可使用 npmmirror 镜像加速安装
-npx geospark-ai@latest --registry=https://registry.npmmirror.com install --mirror --yes
-
-# 后续一键升级到最新版
-npx geospark-ai@latest update --yes
-
-# 只读自检版本、接线与题库状态
-npx geospark-ai@latest check
+npm install --no-package-lock
+npm run deploy:local
+node packages/geospark-ai/bin/cli.mjs check
 ```
 
-> **本地源码开发模式**：克隆本仓库后运行 `node scripts/setup.mjs --yes`（默认以 `link:` 符号链接直连工作区）。
+安装器先检查六个包，再将五个运行组件安装到桌面配置。请保留 `<DSH_HOME>/geo-teacher/releases/` 中当前清单和锁文件引用的目录。修改源码后重新运行 `npm run deploy:local`。
+
+开发时也可以运行 `node scripts/setup.mjs --yes` 直接链接源码。重新安装根依赖后请再次执行此命令，恢复跨包链接。正式部署可切回本地打包模式。
+
+### npm 发布后安装
+
+确认 npm 上已发布对应的六包版本后，可用 `npx geospark-ai@latest install --yes` 安装，后续用 `npx geospark-ai@latest update --yes` 更新。GitHub 合并不会自动发布 npm 包。
 
 ### 安装后生效验证
 
@@ -72,9 +57,9 @@ npx geospark-ai@latest check
 ### 卸载与开发自检
 
 ```sh
-npx geospark-ai@latest uninstall --yes     # 卸载组件（保留 ~/.dsh/geo-teacher 下的个人配置与产物）
+node packages/geospark-ai/bin/cli.mjs uninstall --yes     # 卸载组件（保留 ~/.dsh/geo-teacher 下的个人配置与产物）
 npm run verify:geo -- --source             # 确定性源码静态检查（仓库开发）
-npm run release:dry-run                    # 四包发布白名单与体积演练检查（仓库开发）
+npm run release:dry-run                    # 六包发布白名单与体积演练检查（仓库开发）
 node --test "test/*.test.mjs"              # 行为与边界回归测试（仓库开发）
 ```
 
@@ -110,7 +95,9 @@ node --test "test/*.test.mjs"              # 行为与边界回归测试（仓�
 
 ```text
 packages/geospark-ai/            一键安装/升级/卸载 CLI 包（geospark-ai）
-.agent-presets/geo-teacher/      核心预设 Bundle（geospark-ai-preset）：7 个功能插件 + 4 个教师技能 + 内置三级考点库 data/config/
+.agent-presets/geo-teacher/      核心预设 Bundle（geospark-ai-preset）：教师技能 + 内置三级考点库 data/config/
+packages/geospark-ai-host/       宿主诊断、网页抓取与编辑进度
+packages/geospark-ai-lesson/     课程方案控制器、调研、构建与修改
 packages/dsh-geo-teacher-ui/     输入区原生 UI 插件（geospark-ai-ui）
 packages/dsh-geo-teacher-data/   独立真题数据包（geospark-ai-data）：高考真题 Markdown、题图与图谱笔记
 .agents/skills/                  开发维护技能（代码审查、开发自检、文档写作规范、教材结构化与思想逆向；不进教师预设）

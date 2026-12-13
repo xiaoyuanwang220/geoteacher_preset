@@ -76,16 +76,26 @@ window.__ModuleLoader__.load({
     const PHASE_LABELS = {
       planning: '构思中',
       awaiting_confirmation: '待你确认',
-      researching: '已确认·待查证',
-      drafting: '草稿',
-      building: '构建中',
+      researching: '已确认·查证中',
+      awaiting_evidence_decision: '缺证据·待你决策',
+      drafting: '创作中',
+      building: '构建校验中',
       delivered: '已交付',
       cancelled: '已取消'
     };
 
+    function resolveTurnNumber(turnProp) {
+      if (typeof turnProp === 'number') return turnProp;
+      if (turnProp && typeof turnProp === 'object' && turnProp.turn !== undefined) {
+        return Number(turnProp.turn);
+      }
+      return Number(turnProp);
+    }
+
     function BlueprintCard(props) {
       const sessionId = props.sessionId;
-      const turn = Number(props.turn);
+      const turn = resolveTurnNumber(props.turn);
+      const seq = props.seq;
       const preset = typeof props.useProjection === 'function' ? props.useProjection('agentPreset') : undefined;
       const [task, setTask] = React.useState(null);
       const [error, setError] = React.useState('');
@@ -94,20 +104,40 @@ window.__ModuleLoader__.load({
       const [feedback, setFeedback] = React.useState('');
 
       const refresh = React.useCallback(async () => {
-        if (!sessionId) return;
+        if (!sessionId) return null;
         try {
           const response = await fetch(TASK_ENDPOINT + '?sessionId=' + encodeURIComponent(sessionId), { credentials: 'same-origin' });
           const payload = await response.json();
-          if (payload && payload.ok) setTask(payload.data || null);
+          if (payload && payload.ok) {
+            const next = payload.data || null;
+            setTask(next);
+            return next;
+          }
         } catch (err) { /* 网络抖动不打断界面 */ }
+        return null;
       }, [sessionId]);
 
-      // 只在回合末尾取一次：卡片的创建发生在同一回合，无需轮询。
-      React.useEffect(function () { refresh(); }, [refresh]);
+      // 回合末尾加载任务；若刚结束时仍在落盘窗口，温和补拉一次，不做持续轮询。
+      React.useEffect(function () {
+        let cancelled = false;
+        let retryTimer = null;
+        refresh().then(function (data) {
+          if (cancelled) return;
+          if (!data || data.phase === 'planning') {
+            retryTimer = setTimeout(function () {
+              if (!cancelled) refresh();
+            }, 350);
+          }
+        });
+        return function () {
+          cancelled = true;
+          if (retryTimer !== null) clearTimeout(retryTimer);
+        };
+      }, [refresh, seq]);
 
-      if (preset !== undefined && preset !== 'geo-lesson-planner') return null;
+      if (preset !== undefined && preset !== 'geo-teacher' && preset !== 'geo-lesson-planner') return null;
       if (!task || task.sourceTurn === null || task.sourceTurn === undefined) return null;
-      if (Number(task.sourceTurn) !== turn) return null;
+      if (!Number.isFinite(turn) || Number(task.sourceTurn) !== turn) return null;
 
       async function act(action, extra) {
         if (busy || !task) return;
@@ -148,9 +178,19 @@ window.__ModuleLoader__.load({
         h('span', { className: 'gl-title' }, '课程蓝图 · AI 生成 · 待审议'),
         h('span', { className: 'gl-badge' }, PHASE_LABELS[phase] || phase));
 
+      const basisLine = task.basisRef
+        ? h('div', { className: 'gl-meta', key: 'basis' },
+            '真依据：' + task.basisRef.module
+            + (task.basisRef.standardCode ? ' · 课标 ' + task.basisRef.standardCode : '')
+            + ' · ' + task.basisRef.sectionTitle
+            + '（图件 ' + (task.basisRef.figureCount || 0) + ' 幅'
+            + (task.basisRef.hasInterpretation ? ' · 含逆向解读' : '') + '）')
+        : null;
+
       const body = [
         h('div', { className: 'gl-meta', key: 'meta' },
           '课题：' + (task.brief && task.brief.topic) + '｜' + (task.brief && task.brief.grade) + '｜' + (task.brief && task.brief.duration) + '｜蓝图 v' + task.blueprintVersion + '｜revision ' + task.revision),
+        basisLine,
         h('div', { className: 'gl-meta', key: 'boundary' }, '课时边界：' + blueprint.lessonBoundary.scope + '｜主案例：' + blueprint.mainCase),
         h('div', { className: 'gl-meta', key: 'mechanism' }, '核心机理：' + blueprint.coreMechanism),
         ...blueprint.rows.map((row) => h('div', { className: 'gl-row', key: row.stepId },
@@ -165,6 +205,20 @@ window.__ModuleLoader__.load({
           : null
       ];
 
+      const evidenceBlock = phase === 'awaiting_evidence_decision' && Array.isArray(task.unresolvedGaps) && task.unresolvedGaps.length
+        ? h('div', { className: 'gl-row', key: 'unresolved-gaps' },
+            h('div', { className: 'gl-row-title' }, '关键材料未取得（需你决策）'),
+            task.unresolvedGaps.map((g, idx) => h('div', { key: g.gapId || idx, className: 'gl-row-q' },
+              '· [' + (g.gapId || idx + 1) + '] ' + (g.question || '') + ' — ' + (g.reason || '未取得可读原页'))))
+        : null;
+
+      const deliveryBlock = phase === 'delivered' && task.currentDelivery && Array.isArray(task.currentDelivery.files)
+        ? h('div', { className: 'gl-row', key: 'delivery-files' },
+            h('div', { className: 'gl-row-title' }, '已交付成品（v' + task.currentDelivery.blueprintVersion + ' · ' + task.currentDelivery.format + '）'),
+            task.currentDelivery.files.map((f, idx) => h('div', { key: f.name || idx, className: 'gl-row-q' },
+              '· ' + f.relativePath + '（' + f.bytes + ' B）')))
+        : null;
+
       const actions = phase === 'awaiting_confirmation' ? [
         h('div', { className: 'gl-actions', key: 'confirm' },
           h('button', { className: 'gl-primary', disabled: busy, onClick: () => act('confirm') }, busy ? '提交中…' : '按此蓝图继续'),
@@ -174,12 +228,17 @@ window.__ModuleLoader__.load({
           h('textarea', { rows: 3, value: feedback, placeholder: '用一句话说明要改什么，例如：主案例换成黄土高原淤地坝，第二节压缩到 12 分钟', onChange: (e) => setFeedback(e.target.value) }),
           h('div', { className: 'gl-actions' },
             h('button', { className: 'gl-primary', disabled: busy || !feedback.trim(), onClick: () => act('revise', { feedback }) }, busy ? '提交中…' : '提交修改意见并重新生成'))) : null
+      ] : phase === 'awaiting_evidence_decision' ? [
+        h('div', { className: 'gl-actions', key: 'evidence-decision' },
+          h('button', { className: 'gl-primary', disabled: busy, onClick: () => act('evidence_decision', { feedback: 'supplement' }) }, '我已补充材料，继续创作'),
+          h('button', { disabled: busy, onClick: () => act('evidence_decision', { feedback: 'retry_research' }) }, '继续换源查找'),
+          h('button', { disabled: busy, onClick: () => act('evidence_decision', { feedback: 'replan' }) }, '调整主线重新构思'))
       ] : [
         h('div', { className: 'gl-actions', key: 'state' }, h('button', { disabled: busy, onClick: refresh }, '刷新状态'))
       ];
 
       return h('div', { className: 'geo-lesson-card', 'data-geo-lesson-card': 'card' },
-        head, body, actions,
+        head, body, evidenceBlock, deliveryBlock, actions,
         error ? h('div', { className: 'gl-err' }, error) : null,
         h('div', { className: 'gl-note' }, '蓝图来自 AI 对本次对话要求的理解；确认或修改都会记录任务版本。未确认前不会生成教案 / 学案 / 逐字稿。'));
     }
@@ -192,7 +251,12 @@ window.__ModuleLoader__.load({
         ctx.effect(function () {
           const dispose = ctx.slots.inject('conversation.chat.turnTail', function () {
             return ctx.slots.register(
-              { name: 'conversation.chat.turnTail', id: 'geo-lesson-blueprint', order: 20 },
+              {
+                name: 'conversation.chat.turnTail',
+                id: 'geo-lesson-blueprint',
+                order: 20,
+                inject: function (sessionId) { return { sessionId: sessionId }; }
+              },
               BlueprintCard
             );
           });

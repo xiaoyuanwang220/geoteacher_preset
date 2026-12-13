@@ -23,6 +23,10 @@
     ".": "./index.js",
     "./package.json": "./package.json",
     "./client": "./client.js",
+    "./plugins/lesson-basis": "./plugins/lesson-basis/index.js",
+    "./plugins/lesson-research": "./plugins/lesson-research/index.js",
+    "./plugins/lesson-build": "./plugins/lesson-build/index.js",
+    "./plugins/lesson-revise": "./plugins/lesson-revise/index.js",
     "./plugins/lesson-controller": "./plugins/lesson-controller/index.js",
     "./plugins/lesson-drafter-isolation": "./plugins/lesson-drafter-isolation/index.js"
   },
@@ -40,14 +44,20 @@
   },
   "files": [
     "README.md",
+    "LICENSE",
     "cordis.patch.yml",
     "index.js",
     "client.js",
+    "plugins/lesson-basis/",
+    "plugins/lesson-research/",
+    "plugins/lesson-build/",
+    "plugins/lesson-revise/",
     "plugins/lesson-controller/",
     "plugins/lesson-drafter-isolation/",
     "plugins/lesson-task-store.js"
   ],
   "peerDependencies": {
+    "geospark-ai-host": "^0.1.0",
     "geospark-ai-preset": "^0.1.0"
   },
   "license": "MIT"

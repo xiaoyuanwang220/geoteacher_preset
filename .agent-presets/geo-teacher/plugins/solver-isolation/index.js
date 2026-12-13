@@ -60,6 +60,8 @@ export default {
     }
 
     // 1) persona：与 dsh-persona 的 prefix 同一落点（同名 section、同一 order）。
+    //    主 section 严格保持 skills/geo-solver.md 正文；额外通过 systemPrompt.context 补充通用隔离约定，
+    //    供课程构思等非解题隔离任务复用本零工具预设时遵循其用户提示的输出格式。
     const persona = readSolverPersona();
     if (typeof systemPrompt.section === 'function' && typeof systemPrompt.getSectionOrder === 'function') {
       ctx.effect(() => systemPrompt.section({
@@ -69,6 +71,14 @@ export default {
       }));
     } else {
       console.error('geo-solver-isolation: systemPrompt 缺少 section API，隔离解题会话将没有解题 persona');
+    }
+    if (typeof systemPrompt.context === 'function') {
+      ctx.effect(() => systemPrompt.context({
+        name: 'geo-isolation:shared-task-override',
+        order: 90,
+        interpolate: false,
+        text: '[通用零工具隔离约定] 若用户提示明确指定为非解题的隔离任务（如地理课程构思 JSON 输出），请严格遵循用户提示中的角色与输出格式要求，且同样不调用任何工具。'
+      }));
     }
     if (persona.source === 'fallback') {
       console.error('geo-solver-isolation: 解题 persona 使用内置兜底（skills/geo-solver.md 未读到）');

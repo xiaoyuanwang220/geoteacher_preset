@@ -76,3 +76,9 @@ Thumbs.db
 /docs/modelcheck/
 /docs/建模完成判定插件-需求规格书.md
 /scripts/modelcheck-*.mjs
+
+# Local lesson state, one-off probes and private evaluation samples
+/.geo-work/
+/_probe_*.mjs
+/evals/lesson-planning/scenario-bank/**/*.doc
+/evals/lesson-planning/scenario-bank/**/*.docx

@@ -17,6 +17,8 @@ import {
   copyFileSync,
   existsSync,
   lstatSync,
+  symlinkSync,
+  unlinkSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -26,41 +28,22 @@ import {
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const VERIFIED_VERSION = '0.2.2-rc.5';
+import {
+  CLI_PACKAGE,
+  LEGACY_PACKAGE_NAMES,
+  MANAGED_PACKAGES,
+  RELEASE_PACKAGES,
+  resolvePackageDir
+} from '../lib/components.mjs';
+
+export const VERIFIED_VERSION = '0.3.0-rc.1';
 export const MINIMUM_VERSION = '0.2.1';
 export const MIRROR_REGISTRY = 'https://registry.npmmirror.com';
 
-export const MANAGED_PACKAGES = [
-  {
-    key: 'preset',
-    name: 'geospark-ai-preset',
-    relDir: join('.agent-presets', 'geo-teacher'),
-    bundle: true
-  },
-  {
-    key: 'ui',
-    name: 'geospark-ai-ui',
-    relDir: join('packages', 'dsh-geo-teacher-ui'),
-    bundle: true
-  },
-  {
-    key: 'data',
-    name: 'geospark-ai-data',
-    relDir: join('packages', 'dsh-geo-teacher-data'),
-    bundle: false,
-    optionalData: true
-  }
-];
-
-// 历史开发期旧包名：升级或卸载时自动清理，但绝不触碰其它 @geo-edu/* 私有包（如 dsh-modelcheck）。
-export const LEGACY_PACKAGE_NAMES = [
-  '@geo-edu/dsh-geo-teacher-preset',
-  '@geo-edu/dsh-geo-teacher-ui',
-  '@geo-edu/dsh-geo-teacher-data'
-];
+export { CLI_PACKAGE, LEGACY_PACKAGE_NAMES, MANAGED_PACKAGES, RELEASE_PACKAGES, resolvePackageDir };
 
 const colors = {
   ok: '\u001b[32m',
@@ -270,6 +253,7 @@ export function parseCliArgs(rawArgs, defaults = {}) {
     if (arg === '--tarball-dir') {
       const val = rawArgs[i + 1];
       if (!val || val.startsWith('--')) throw new Error('参数 --tarball-dir 缺少目录路径');
+      opts.linkDir = '';
       opts.tarballDir = resolve(val);
       i++;
       continue;
@@ -293,6 +277,27 @@ export function parseCliArgs(rawArgs, defaults = {}) {
   return opts;
 }
 
+// DSH 0.3 resolves plugin exports relative to the real preset directory.
+const presetPlugins = [
+  'geospark-ai-host/plugins/web-fetch',
+  'geospark-ai-host/plugins/edit-progress',
+  'geospark-ai-lesson/plugins/lesson-controller'
+];
+
+function ensureBundleLinks(root) {
+  const modules = join(root, 'node_modules');
+  mkdirSync(modules, { recursive: true });
+  for (const pkg of MANAGED_PACKAGES.filter(p => ['host', 'lesson'].includes(p.key))) {
+    const target = realpathSync(resolvePackageDir(root, pkg));
+    const dest = join(modules, pkg.name);
+    if (!lstatSync(dest, { throwIfNoEntry: false })) {
+      symlinkSync(target, dest, process.platform === 'win32' ? 'junction' : 'dir');
+    } else if (!existsSync(dest) || realpathSync(dest) !== target) {
+      throw new Error('已有其他依赖，未覆盖 ' + dest + '，请检查或改用 npm run deploy:local');
+    }
+  }
+}
+
 function findTarballFor(tarballDir, pkgName) {
   if (!existsSync(tarballDir)) throw new Error(`tarball 目录不存在：${tarballDir}`);
   const prefix = pkgName.replace(/^@/, '').replace(/\//g, '-') + '-';
@@ -305,7 +310,7 @@ function findTarballFor(tarballDir, pkgName) {
 
 function targetSpecFor(pkg, opts) {
   if (opts.linkDir) {
-    return 'link:' + join(opts.linkDir, pkg.relDir).replace(/\\/g, '/');
+    return 'link:' + resolvePackageDir(opts.linkDir, pkg).replace(/\\/g, '/');
   }
   if (opts.tarballDir) {
     return findTarballFor(opts.tarballDir, pkg.name);
@@ -322,7 +327,9 @@ export function buildDesiredManifest(manifest, opts) {
     delete next.dependencies[legacy];
   }
   if (opts.noData) {
-    delete next.dependencies['geospark-ai-data'];
+    for (const pkg of MANAGED_PACKAGES) {
+      if (pkg.optionalData) delete next.dependencies[pkg.name];
+    }
   }
 
   const activePkgs = MANAGED_PACKAGES.filter((pkg) => !(opts.noData && pkg.optionalData));
@@ -333,14 +340,23 @@ export function buildDesiredManifest(manifest, opts) {
   next.dsh = { ...(next.dsh || {}) };
   next.dsh.profile = { ...(next.dsh.profile || {}) };
   // DSH 规范：仅声明 dsh.bundle 的组合包入 bundles；纯数据包绝不入 bundles。
+  // 保留宿主自带 Bundle、第三方依赖及相对顺序，同时对已有项去重以保证幂等。
   const nonBundleOrRemoved = new Set([
     ...LEGACY_PACKAGE_NAMES,
     ...MANAGED_PACKAGES.filter((pkg) => !pkg.bundle).map((pkg) => pkg.name)
   ]);
-  const bundles = (Array.isArray(next.dsh.profile.bundles) ? [...next.dsh.profile.bundles] : [])
-    .filter((name) => !nonBundleOrRemoved.has(name));
+  const seen = new Set();
+  const bundles = [];
+  for (const name of (Array.isArray(next.dsh.profile.bundles) ? next.dsh.profile.bundles : [])) {
+    if (nonBundleOrRemoved.has(name) || seen.has(name)) continue;
+    seen.add(name);
+    bundles.push(name);
+  }
   for (const pkg of activePkgs) {
-    if (pkg.bundle && !bundles.includes(pkg.name)) bundles.push(pkg.name);
+    if (pkg.bundle && !seen.has(pkg.name)) {
+      seen.add(pkg.name);
+      bundles.push(pkg.name);
+    }
   }
   next.dsh.profile.bundles = bundles;
   return next;
@@ -383,10 +399,10 @@ function readInstalledVersions(profileDir) {
   const manifestFile = join(profileDir, 'package.json');
   const out = {};
   if (!existsSync(manifestFile)) return out;
-  const req = createRequire(manifestFile);
+  // Avoid caching link: targets before pnpm switches to tarballs.
   for (const pkg of MANAGED_PACKAGES) {
     try {
-      const pkgJsonPath = req.resolve(pkg.name + '/package.json');
+      const pkgJsonPath = realpathSync(join(profileDir, 'node_modules', pkg.name, 'package.json'));
       const info = readJson(pkgJsonPath);
       out[pkg.name] = { version: info.version || 'unknown', dir: dirname(pkgJsonPath) };
     } catch {
@@ -426,7 +442,7 @@ export function verifyProfileInstallation(profileDir, opts = {}) {
     if (pkg.bundle && !bundles.includes(pkg.name)) problems.push(`bundles 未列入：${pkg.name}`);
     if (!pkg.bundle && bundles.includes(pkg.name)) problems.push(`非 bundle 数据包误列入 bundles：${pkg.name}`);
     if (opts.linkDir) {
-      const localDir = join(opts.linkDir, pkg.relDir);
+      const localDir = resolvePackageDir(opts.linkDir, pkg);
       if (!existsSync(join(localDir, 'package.json'))) problems.push(`本地包目录缺少 package.json：${localDir}`);
       if (pkg.bundle && !existsSync(join(localDir, 'cordis.patch.yml'))) {
         problems.push(`本地包目录缺少 cordis.patch.yml：${localDir}`);
@@ -441,17 +457,44 @@ export function verifyProfileInstallation(profileDir, opts = {}) {
       const pkgJsonFile = req.resolve(pkg.name + '/package.json');
       const pkgRoot = dirname(pkgJsonFile);
       resolvedDirs[pkg.key] = pkgRoot;
-      if (pkg.bundle && !existsSync(join(pkgRoot, 'cordis.patch.yml'))) {
-        problems.push(`已安装包缺少 cordis.patch.yml：${pkg.name}（${pkgRoot}）`);
+      if (opts.tarballDir && (deps[pkg.name] !== findTarballFor(opts.tarballDir, pkg.name)
+          || !pkgRoot.startsWith(realpathSync(join(profileDir, 'node_modules')) + sep))) {
+        problems.push('安装目录或 tarball 来源不匹配：' + pkg.name + ' → ' + pkgRoot + ' (' + deps[pkg.name] + ')');
+      }
+      const pkgInfo = readJson(pkgJsonFile);
+      if (pkg.bundle) {
+        const patchRel = pkgInfo && pkgInfo.dsh && pkgInfo.dsh.bundle && pkgInfo.dsh.bundle.patch;
+        if (typeof patchRel !== 'string' || !patchRel.trim()) {
+          problems.push(`已安装 Bundle 缺少 dsh.bundle.patch 声明：${pkg.name}（${pkgRoot}）`);
+        } else {
+          const patchAbs = resolve(pkgRoot, patchRel);
+          if (!existsSync(patchAbs)) {
+            problems.push(`已安装 Bundle 缺少 patch 文件：${pkg.name} → ${patchRel}（${pkgRoot}）`);
+          }
+        }
+      } else if (pkgInfo && pkgInfo.dsh && pkgInfo.dsh.bundle) {
+        problems.push(`非 bundle 数据包错误声明了 dsh.bundle：${pkg.name}`);
       }
     } catch {
       problems.push(`node_modules 解析失败（尚未安装或链接未生成）：${pkg.name}`);
     }
   }
 
+  if (resolvedDirs.preset) {
+    const fromPreset = createRequire(join(resolvedDirs.preset, 'package.json'));
+    for (const id of presetPlugins) {
+      try {
+        if (realpathSync(fromPreset.resolve(id)) !== realpathSync(req.resolve(id))) {
+          problems.push('预设与 profile 解析到了不同插件：' + id);
+        }
+      } catch {
+        problems.push('预设无法加载跨 Bundle 插件：' + id);
+      }
+    }
+  }
   if (opts.linkDir && problems.length === 0) {
     for (const pkg of activePkgs) {
-      const expectedDir = join(opts.linkDir, pkg.relDir);
+      const expectedDir = resolvePackageDir(opts.linkDir, pkg);
       const linkPath = join(profileDir, 'node_modules', pkg.name);
       if (!existsSync(linkPath)) {
         problems.push(`缺少 node_modules 符号链接：${linkPath}`);
@@ -536,7 +579,7 @@ function checkDshVersion(dshHome) {
       message: `DSH 版本 ${version} 低于最低要求 ${MINIMUM_VERSION}。请先升级 DSH Desktop（推荐已验证版本 ${VERIFIED_VERSION}）。`
     };
   }
-  const verified = version === VERIFIED_VERSION || compareVersion(version, VERIFIED_VERSION) === 0;
+  const verified = version === VERIFIED_VERSION || version === '0.2.2-rc.5';
   return {
     ok: true,
     version,
@@ -547,10 +590,15 @@ function checkDshVersion(dshHome) {
   };
 }
 
-function restoreBackup(backupDir, profileDir) {
-  for (const name of ['package.json', 'pnpm-lock.yaml']) {
-    const source = join(backupDir, name);
-    if (existsSync(source)) copyFileSync(source, join(profileDir, name));
+function restoreBackup(backupDir, profileDir, hadLock = true) {
+  const pkgSource = join(backupDir, 'package.json');
+  if (existsSync(pkgSource)) copyFileSync(pkgSource, join(profileDir, 'package.json'));
+  const lockSource = join(backupDir, 'pnpm-lock.yaml');
+  const lockTarget = join(profileDir, 'pnpm-lock.yaml');
+  if (hadLock && existsSync(lockSource)) {
+    copyFileSync(lockSource, lockTarget);
+  } else if (!hadLock && existsSync(lockTarget)) {
+    rmSync(lockTarget, { force: true });
   }
 }
 
@@ -559,7 +607,7 @@ function removeStaleLinks(profileDir, names) {
     const linkPath = join(profileDir, 'node_modules', ...pkgName.split('/'));
     try {
       if (existsSync(linkPath) && lstatSync(linkPath).isSymbolicLink()) {
-        rmSync(linkPath, { recursive: true, force: true });
+        unlinkSync(linkPath);
       }
     } catch { /* ignore */ }
   }
@@ -573,12 +621,12 @@ function removeStaleLinks(profileDir, names) {
 
 function printHelp(say) {
   say('用法：');
-  say('  npx geospark-ai@latest install --yes              一键安装（预设 + 输入区 UI + 真题数据包）');
+  say('  npx geospark-ai@latest install --yes              一键安装（宿主诊断 + 核心预设 + 课程方案 + 输入区 UI + 真题数据包）');
   say('  npx geospark-ai@latest install --mirror --yes     使用国内 npmmirror 镜像加速安装');
-  say('  npx geospark-ai@latest install --no-data --yes    仅安装预设与 UI（不装默认真题包）');
+  say('  npx geospark-ai@latest install --no-data --yes    仅安装工作台 Bundles（不装默认真题包）');
   say('  npx geospark-ai@latest update --yes               一键拉取并升级到最新版本');
   say('  npx geospark-ai@latest check                      只读检查版本、接线与数据状态');
-  say('  npx geospark-ai@latest uninstall --yes            干净卸载（保留个人配置与产物）');
+  say('  npx geospark-ai@latest uninstall --yes            干净卸载（保留个人配置、课程产物与第三方组件）');
   say();
   say('高级与开发选项：');
   say('  --profile <name>         指定目标 DSH profile（默认 desktop）');
@@ -648,7 +696,7 @@ export function runCli(rawArgs = process.argv.slice(2), envOptions = {}) {
       errSay(fail(ver.message));
       return 1;
     }
-    say(ok(`DSH 版本：${ver.version}${ver.warning ? '（未完整验证）' : '（已验证）'}${ver.source ? dim(` · 来源：${ver.source}`) : ''}`));
+    say(ok(`DSH 版本：${ver.version}${ver.warning ? '（未完整验证）' : '（已验证安装兼容性）'}${ver.source ? dim(` · 来源：${ver.source}`) : ''}`));
     if (ver.warning) say(warn(ver.warning));
     if (!existsSync(join(profileDir, 'package.json'))) {
       errSay(fail(`profile 清单不存在：${join(profileDir, 'package.json')}`));
@@ -740,13 +788,14 @@ export function runCli(rawArgs = process.argv.slice(2), envOptions = {}) {
     mkdirSync(backupDir, { recursive: true });
     copyFileSync(manifestFile, join(backupDir, 'package.json'));
     const lockFile = join(profileDir, 'pnpm-lock.yaml');
-    if (existsSync(lockFile)) copyFileSync(lockFile, join(backupDir, 'pnpm-lock.yaml'));
+    const hadUninstallLock = existsSync(lockFile);
+    if (hadUninstallLock) copyFileSync(lockFile, join(backupDir, 'pnpm-lock.yaml'));
 
     writeJson(manifestFile, after);
     const installed = runPnpm(['install', '--prefer-offline', '--no-frozen-lockfile']);
     if (installed.status !== 0) {
       errSay(fail('pnpm install 同步失败，正在恢复备份清单…'));
-      restoreBackup(backupDir, profileDir);
+      restoreBackup(backupDir, profileDir, hadUninstallLock);
       throw new Error('卸载同步失败，已恢复备份清单。');
     }
     removeStaleLinks(profileDir, allTargets);
@@ -826,42 +875,58 @@ export function runCli(rawArgs = process.argv.slice(2), envOptions = {}) {
   if (hadLock) copyFileSync(lockFile, join(backupDir, 'pnpm-lock.yaml'));
   say(ok(`已备份原清单至 ${backupDir}`));
 
+  if (effectiveOpts.linkDir) ensureBundleLinks(effectiveOpts.linkDir);
   writeJson(manifestFile, afterManifest);
   removeStaleLinks(profileDir, LEGACY_PACKAGE_NAMES);
 
+  const rollbackInstall = () => {
+    restoreBackup(backupDir, profileDir, hadLock);
+    const repairArgs = hadLock
+      ? ['install', '--prefer-offline', '--frozen-lockfile']
+      : ['install', '--prefer-offline', '--config.lockfile=false'];
+    runPnpm(repairArgs);
+  };
+
   // update 在线模式不加 --prefer-offline，确保从远端拉取最新包版本
-  const pnpmArgs = (isUpdate && !effectiveOpts.linkDir && !effectiveOpts.tarballDir)
+  const isOfflineSource = Boolean(effectiveOpts.linkDir || effectiveOpts.tarballDir);
+  const pnpmArgs = (isUpdate && !isOfflineSource)
     ? ['up', ...MANAGED_PACKAGES.filter((p) => !(effectiveOpts.noData && p.optionalData)).map((p) => p.name), '--latest']
-    : ['install', ...(effectiveOpts.linkDir || effectiveOpts.tarballDir ? ['--prefer-offline'] : []), '--no-frozen-lockfile'];
+    : ['install', ...(isOfflineSource ? ['--prefer-offline'] : []), '--no-frozen-lockfile'];
 
   // 若升级前尚未安装过，先走 install 再确保最新
   const needInitialInstall = MANAGED_PACKAGES
     .filter((p) => !(effectiveOpts.noData && p.optionalData))
     .some((p) => !beforeVersions[p.name]);
   const finalPnpmArgs = needInitialInstall
-    ? ['install', '--no-frozen-lockfile']
+    ? ['install', ...(isOfflineSource ? ['--prefer-offline'] : []), '--no-frozen-lockfile']
     : pnpmArgs;
 
-  const installed = runPnpm(finalPnpmArgs);
+  // pnpm 11 install can retain version: link: even after specifier changes to file:.
+  // Refresh only the managed local archives (never --latest).
+  const installed = effectiveOpts.tarballDir
+    ? runPnpm(['up', ...MANAGED_PACKAGES.filter(p => !(effectiveOpts.noData && p.optionalData))
+      .map(p => p.name), '--prefer-offline'])
+    : runPnpm(finalPnpmArgs);
   if (installed.status !== 0) {
     errSay(fail('pnpm 安装失败，正在从备份恢复清单…'));
-    restoreBackup(backupDir, profileDir);
-    const repairArgs = hadLock ? ['install', '--frozen-lockfile'] : ['install', '--config.lockfile=false'];
-    runPnpm(repairArgs);
+    rollbackInstall();
     throw new Error('安装或升级失败，已恢复原清单（国内网络超时可附加 --mirror 使用镜像重试）。');
   }
 
   const { problems, resolvedDirs } = verifyProfileInstallation(profileDir, effectiveOpts);
   if (problems.length > 0) {
-    errSay(fail('安装后静态校验未通过：'));
+    errSay(fail('安装后静态校验未通过，正在从备份恢复清单：'));
     for (const p of problems) errSay(`  - ${p}`);
-    throw new Error('安装后静态校验失败。');
+    rollbackInstall();
+    throw new Error('安装后静态校验失败，已恢复原清单。');
   }
 
   const data = summarizeDataDirs(resolvedDirs, effectiveOpts);
   for (const line of data.lines) say(line);
   if (data.missing) {
-    throw new Error('数据包或内置考点库校验缺失，请检查安装包完整性。');
+    errSay(fail('数据包或内置考点库校验缺失，正在从备份恢复清单…'));
+    rollbackInstall();
+    throw new Error('数据包或内置考点库校验缺失，已恢复原清单。');
   }
 
   const afterVersions = readInstalledVersions(profileDir);

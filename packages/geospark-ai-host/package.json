@@ -1,0 +1,46 @@
+{
+  "name": "geospark-ai-host",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "GeoSparkAI 地理教师工作台宿主诊断 Bundle（profile 级挂载，提供 /geo/health 宿主健康检查）",
+  "keywords": [
+    "geospark-ai",
+    "dsh",
+    "deepseek-harness",
+    "host",
+    "geography",
+    "education"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xiaoyuanwang220/geoteacher_preset.git",
+    "directory": "packages/geospark-ai-host"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./runtime-config": "./lib/runtime-config.js",
+    "./subagent-runner": "./lib/subagent-runner.js",
+    "./plugins/health": "./plugins/health/index.js",
+    "./plugins/web-fetch": "./plugins/web-fetch/index.js",
+    "./plugins/edit-progress": "./plugins/edit-progress/index.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "files": [
+    "README.md",
+    "LICENSE",
+    "cordis.patch.yml",
+    "index.js",
+    "lib/",
+    "plugins/"
+  ],
+  "license": "MIT"
+}

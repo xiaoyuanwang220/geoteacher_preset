@@ -1,0 +1,7 @@
+# geospark-ai-host —— 地理教师工作台宿主诊断 Bundle（profile 级挂载）
+#
+# 挂在 profile 层，不依赖任何业务预设（geo-teacher / geo-lesson-planner），
+# 在未激活业务会话时也可响应 GET /geo/health，并支持仅宿主 Bundle 独立加载。
+- insert:
+    - id: geo-host-health
+      name: 'geospark-ai-host/plugins/health'

@@ -28,10 +28,10 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: geo-teacher
-        name: 地理教师辅助
+        name: GeoSparkAI
         description: >-
-          基于 cordis 模式并内置「地理教师辅助 Agent」：本地真题库与考点树检索、隔离盲做与三对象讲题、
-          学科思想驱动课程方案、模拟题高考化润色与快测出题。
+          GeoSparkAI 地理教师工作台：本地真题库与考点树检索、隔离盲做与三对象讲题、
+          课程方案蓝图构思与交互确认、模拟题高考化润色与快测出题。
         order: 10
         plugins:
           # ── identity ────────────────────────────────────────────────────────────────
@@ -56,6 +56,7 @@
                 - 题源边界：题库题（有 qid）一律走 geo_solve；教师上传的图片题不在本轮隔离讲题流程内，需要时按普通答疑处理，不得冒充讲题流水线产物。
                 - 状态与核验口径：服务端状态为 题面就绪 → 作答已提交 → 核验完成；标准答案与解析只在作答提交后由 geo_judge 开放，核验结论归档后才生成讲稿，讲稿只读服务端核验记录；缺前置状态时如实报告缺什么，不得自称已核验；"核验完成"不等于内容正确。
                 - 输入区选项联动：当运行时上下文包含 `[地理教师辅助 · 会话输入区当前选项]` 时，将其中的功能、讲解对象、授课年级（学段）与授课时间（课时）视为教师已在界面确认的参数直接采用（课程方案不得再重复询问年级或授课时间/课时，讲题不得再重复询问讲解对象）；仅当教师本轮消息正文明确写了不同要求时，以消息正文为准。
+                - 课程方案双轨路由：当输入区选中「课程方案」，或教师消息正文明确要求设计/准备一节课（无论当前输入区停在哪个模式）时，提取课题、年级、课时、案例方向与交付格式（未写明默认 docx；案例方向可选，缺省留空不追问），直接调用 geo_lesson_draft（查询状态用 geo_lesson_task）；调用 geo_lesson_draft 后控制器会硬停本回合并在回复下方展示蓝图卡片，在教师未通过卡片确认前严禁直接写教案/学案/逐字稿或交付成品。
                 - 执行细则见技能 geo-solver 与 geo-question-explainer，三对象写法见技能 references。
 
           - id: agent-instructions
@@ -119,6 +120,8 @@
 
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
+            config:
+              catalogDescriptionMaxLength: 120
 
           # ── 地理教师辅助（插件化：geo group，isolate realm）────────────
           # geo-core 发布 geo.kernel 服务，功能插件在同一 group 内消费它；
@@ -148,49 +151,9 @@
               - id: geo-question
                 name: 'geospark-ai-preset/plugins/question'
 
-          # ── goals ───────────────────────────────────────────────────────────────────
-
-          # The goal SERVICE and its session driver stay on the host plane; preset
-          # contributes the `/goal` command and model-facing tool.
-          - id: command-goal
-            name: '@deepseek-ai/dsh-command-goal'
-
-          - id: tool-goal
-            name: '@deepseek-ai/dsh-tool-goal'
-
-          # ── plan mode ───────────────────────────────────────────────────────────────
-
-          # Plan state is per-agent by nature, so an entry-local realm is not a
-          # workaround here — it is the correct lifetime.
-          - id: planning
-            name: cordis:group
-            group: true
-            isolate:
-              planMode: true
-            config:
-              - id: plan-mode
-                name: '@deepseek-ai/dsh-plan-mode'
-                config:
-                  section: |
-                        You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
-
-                        Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
-
-                        The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
-
-                        Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
-
-                        Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
-
-                        When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
-
           # ── compaction ──────────────────────────────────────────────────────────────
-
-          # `compaction-basic` reads `toolResultPrune` through `ctx.get`, so the pruner must
-          # share this realm rather than sit outside it.
-          #
-          # `tokenMeter` is deliberately NOT in this realm: the meter stays on the HOST
-          # plane, and the rows here resolve that one instance.
+          # 显式设 headroomTokens: 8192（原默认 65536），配合 tool-result-pruner 控制上下文压力。
+          # 已裁去与地理教学无关的纯编码插件（plan-mode / goal / workflow-ptc / tool-workflow / tool-ralph / codex / claude-code / fork）。
           - id: compaction
             name: cordis:group
             group: true
@@ -200,6 +163,8 @@
             config:
               - id: compaction-basic
                 name: '@deepseek-ai/dsh-compaction-basic'
+                config:
+                  headroomTokens: 8192
 
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
@@ -211,82 +176,20 @@
                   headChars: 4096
                   tailChars: 1024
 
-          # ── delegation and workflows ────────────────────────────────────────────────
-
-          # The `subagents` registry and its spawn/fork backends live in the HOST
-          # composition. This preset contributes the delegation TOOLS, which resolve
-          # that host registry.
-          #
-          # ⚠ `list_agents` 不要单独声明行。0.2.2-rc.1 起 `@deepseek-ai/dsh-tool-subagent-control`
-          # 把 list_agents 并进主入口（lib/index.js 的 apply 内注册），并删除了
-          # `./list-agents` 子路径导出；照旧写 `@deepseek-ai/dsh-tool-subagent-control/list-agents`
-          # 会让该行 import 失败、entry 拿不到 fiber，auditRows 报
-          # "<id> (<name>): never started"，整个 preset 挂载失败（新建会话报
-          # agent-preset/invalid）。0.2.1-rc.5 及更早该子路径仍在、主入口只注册
-          # send_message/interrupt_agent；list_agents 不在本预设工作流内，删掉该行后
-          # 两代都能挂载（0.2.2 由主入口提供 list_agents，0.2.1 少这一个工具）。
-          #
-          # `workflow-ptc` 是现行工作流引擎包：旧版 preset 引用的
-          # `@deepseek-ai/dsh-workflow-worker-thread` 已不存在；配置键 0.2.1-rc.5 起
-          # 就是 `provider`（写成 `subagentProvider` 会被静默忽略并回落到默认 spawn）。
-          - id: delegation
-            name: cordis:group
-            group: true
-            isolate:
-              workflowEngine: true
+          # ── delegation ──────────────────────────────────────────────────────────────
+          # 仅保留标准 subagent 与控制入口，移除 codex/claude-code/fork/workflow-ptc/ralph 等编码委派工具。
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
             config:
-              - id: tool-subagent-control
-                name: '@deepseek-ai/dsh-tool-subagent-control'
-                config:
-                  interrupt: false
+              interrupt: false
 
-              # 委派一律 continuable；开启 modelSelection/modelDiscovery 以消费 profile
-              # 中的 `@deepseek-ai/dsh-tool-subagent/model-selection-settings`。
-              - id: tool-subagent
-                name: '@deepseek-ai/dsh-tool-subagent'
-                config:
-                  provider: spawn
-                  toolName: subagent
-                  modelSelection: true
-                  modelDiscovery: true
-
-              - id: tool-subagent-fork
-                name: '@deepseek-ai/dsh-tool-subagent'
-                config:
-                  provider: fork
-                  toolName: subagent_fork
-
-              # Product providers are host-plane singletons. Remove `disabled` from
-              # either row to expose that product only to agents composed from this preset.
-              - id: tool-subagent-codex
-                name: '@deepseek-ai/dsh-tool-subagent'
-                disabled: true
-                config:
-                  provider: codex
-                  toolName: subagent_codex
-                  maxDepth: provider-managed
-
-              - id: tool-subagent-claude-code
-                name: '@deepseek-ai/dsh-tool-subagent'
-                disabled: true
-                config:
-                  provider: claude-code
-                  toolName: subagent_claude_code
-                  maxDepth: provider-managed
-
-              - id: workflow-ptc
-                name: '@deepseek-ai/dsh-workflow-ptc'
-                config:
-                  provider: spawn
-
-              - id: tool-workflow
-                name: '@deepseek-ai/dsh-tool-workflow'
-
-              - id: tool-ralph
-                name: '@deepseek-ai/dsh-tool-ralph'
-                config:
-                  subagentProvider: spawn
-                  maxRounds: 64
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: spawn
+              toolName: subagent
+              modelSelection: true
+              modelDiscovery: true
 
           # ── remaining model-facing rows ─────────────────────────────────────────────
 
@@ -315,11 +218,26 @@
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
 
-    # ── 内部解题预设（隔离解题会话，供 geo_solve 自动调用）────────────────────────────
+          # 公共干净网页取证与无进展编辑护栏（来自 geospark-ai-host）：未安装 geospark-ai-host 时自动禁用。
+          - id: geo-web-fetch
+            name: 'geospark-ai-host/plugins/web-fetch'
+            disabled: !!js "(function(){try{process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('geospark-ai-host/plugins/web-fetch');return false}catch{return true}})()"
+
+          - id: geo-edit-progress
+            name: 'geospark-ai-host/plugins/edit-progress'
+            disabled: !!js "(function(){try{process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('geospark-ai-host/plugins/edit-progress');return false}catch{return true}})()"
+
+          # 课程方案控制器（来自 geospark-ai-lesson）：注册 geo_lesson_basis / geo_lesson_draft / geo_lesson_research /
+          # geo_lesson_build / geo_lesson_revise / geo_lesson_task、/geo/lesson/* 路由及动态工具护栏。
+          - id: lesson-controller
+            name: 'geospark-ai-lesson/plugins/lesson-controller'
+            disabled: !!js "(function(){try{process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('geospark-ai-lesson/plugins/lesson-controller');return false}catch{return true}})()"
+
+    # ── 内部零工具隔离预设（供 geo_solve 盲做与 geo_lesson_draft 构思共用）───────────
     #
     # 为什么单独一个 preset：子 agent 的工具与 persona 只由它自己的 preset 决定（dsh-subagent 源码：
     # persona/toolFilter 已不在工具参数里，必须配置在 preset 中）。本 preset 只有一行插件：
-    #   plugins/solver-isolation —— 提供解题 persona（读取 skills/geo-solver.md 正文）+
+    #   plugins/solver-isolation —— 提供解题 persona（读取 skills/geo-solver.md 正文，并兼容非解题隔离任务）+
     #   在 preset 作用域内隐藏并拒绝一切继承来的全局工具。
     # 只在 bundle patch 里声明、不在 profile package.json 里新增 bundle；会话选择器会出现该预设
     # （name/order 已标明内部使用），请勿手动选择。
@@ -327,10 +245,10 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: geo-solver-internal
-        name: 地理解题隔离会话（内部）
+        name: GeoSparkAI 隔离子会话（内部）
         description: >-
-          讲题流水线内部使用：只接收题面与题面图片并独立作答，不开放文件、命令、联网、命题分析、
-          会话检索与代理工具。日常使用请选择「地理教师辅助」。
+          GeoSparkAI 内部零工具隔离会话（供讲题盲做与课程构思自动调用）：不开放文件、命令、联网、
+          会话检索与代理工具。日常使用请选择「GeoSparkAI」。
         order: 999
         plugins:
           - id: solver-isolation
